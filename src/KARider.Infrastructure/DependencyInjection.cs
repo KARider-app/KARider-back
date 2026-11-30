@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using KARider.Application.Abstractions;
+using KARider.Infrastructure.Jobs;
 using KARider.Infrastructure.Maps;
 using KARider.Infrastructure.Notifications;
 using KARider.Infrastructure.Persistence;
@@ -98,6 +99,9 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(MapasOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        // HU-25: cierra los viajes que el conductor nunca terminó.
+        services.AddHostedService<CierreAutomaticoViajesWorker>();
+
         services.AddHttpClient<IServicioMapas, ServicioMapasOsm>((sp, http) =>
         {
             var mapas = sp.GetRequiredService<IOptions<MapasOptions>>().Value;

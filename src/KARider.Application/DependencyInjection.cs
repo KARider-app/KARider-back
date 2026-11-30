@@ -30,6 +30,10 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(EstadisticasOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        services.AddOptions<CierreViajesOptions>()
+            .Bind(configuration.GetSection(CierreViajesOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         ValidatorOptions.Global.LanguageManager.Culture = new CultureInfo("es");
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, ServiceLifetime.Singleton);
@@ -42,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<VehiculoService>();
         services.AddScoped<ViajeService>();
         services.AddScoped<RutaViajeService>();
+        services.AddScoped<CierreAutomaticoService>();
         services.AddScoped<ReservaService>();
         services.AddScoped<CalificacionService>();
         services.AddScoped<PerfilService>();
