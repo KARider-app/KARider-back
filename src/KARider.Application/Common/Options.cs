@@ -67,3 +67,37 @@ public sealed class EstadisticasOptions
     [Range(0, 200)]
     public decimal TarifaReferenciaPorKm { get; set; } = 9m;
 }
+
+/// <summary>
+/// HU-25: cierre automático de viajes que el conductor nunca terminó. Sin esto un viaje se quedaba
+/// «En curso» o «Programado» para siempre: nadie podía calificar y no contaba en el historial.
+/// </summary>
+public sealed class CierreViajesOptions
+{
+    public const string SectionName = "CierreViajes";
+
+    /// <summary>Permite apagar la tarea sin desplegar código.</summary>
+    public bool Habilitado { get; set; } = true;
+
+    /// <summary>
+    /// Un viaje en curso se marca como completado estas horas después de su hora de salida
+    /// (los trayectos desde el campus duran mucho menos).
+    /// </summary>
+    [Range(1, 72)]
+    public int HorasParaCompletarEnCurso { get; set; } = 6;
+
+    /// <summary>
+    /// Un viaje programado que nunca se inició se cancela estas horas después de su hora de salida.
+    /// Es el mismo margen con el que deja de mostrarse en «Mapa de mis rutas» (HU-24).
+    /// </summary>
+    [Range(1, 72)]
+    public int HorasParaCancelarSinIniciar { get; set; } = 3;
+
+    /// <summary>Cada cuánto se revisan los viajes vencidos.</summary>
+    [Range(1, 1440)]
+    public int MinutosEntreRevisiones { get; set; } = 15;
+
+    /// <summary>Viajes que se cierran como máximo en cada revisión (el resto, en la siguiente).</summary>
+    [Range(1, 1000)]
+    public int MaximoPorRevision { get; set; } = 100;
+}
