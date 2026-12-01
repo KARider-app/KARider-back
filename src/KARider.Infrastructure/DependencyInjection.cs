@@ -63,6 +63,7 @@ public static class DependencyInjection
                 .UseSnakeCaseNamingConvention(),
             database.TamanoPoolContextos);
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<IReportesBaseDatos, ReportesPostgres>();
 
         services.AddHealthChecks()
             .AddNpgSql(connectionString, name: "postgresql", tags: ["ready"]);
