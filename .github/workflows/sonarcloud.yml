@@ -34,6 +34,21 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SONAR_ORG: ${{ vars.SONAR_ORGANIZATION || 'aric92045-blip' }}
       SONAR_PROJECT: ${{ vars.SONAR_PROJECT_KEY || 'aric92045-blip_KARider-back' }}
+      KARIDER_PRUEBAS_PG: Host=localhost;Port=5432;Database=karider_pruebas;Username=karider
+    # T-13: PostgreSQL desechable para las pruebas de integración de los procedimientos almacenados
+    # (ReportesPostgresIntegracionTests). Nunca se conecta a Neon.
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: karider
+          POSTGRES_DB: karider_pruebas
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U karider -d karider_pruebas"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
