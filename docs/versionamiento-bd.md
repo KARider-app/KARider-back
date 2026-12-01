@@ -26,6 +26,45 @@ Archivos: `src/KARider.Infrastructure/Persistence/Migrations/` y el script equiv
 Archivos: el script equivalente [`database/sprint4_coordenadas_puntos_encuentro.sql`](../database/sprint4_coordenadas_puntos_encuentro.sql)
 y su reversión [`database/rollback/sprint4_revertir_coordenadas_puntos_encuentro.sql`](../database/rollback/sprint4_revertir_coordenadas_puntos_encuentro.sql).
 
+## Migración del Sprint 5 (T-13 · procedimientos almacenados)
+
+| # | Migración | Tipo de cambio | Efecto |
+|---|---|---|---|
+| 1 | `20261201015154_Sprint5_ProcedimientosAlmacenados` | Procedimientos y funciones | Agrega 4 funciones de consulta y 2 procedimientos de mantenimiento. **No toca tablas ni datos** |
+
+| Objeto | Tipo | Para qué |
+|---|---|---|
+| `fn_resumen_aportes_viaje(p_viaje_id)` | Función (solo lectura) | Gasto, aporte por asiento, asientos y pasajeros confirmados, monto comprometido y pagos registrados de un viaje |
+| `fn_estadisticas_usuario(p_usuario_id)` | Función (solo lectura) | Viajes completados como conductor y como pasajero, y la reputación del usuario |
+| `fn_reporte_viajes_por_destino(p_desde, p_hasta)` | Función (solo lectura) | Viajes por destino: publicados, completados, cancelados, asientos y ocupación. La usa `GET /api/v1/reportes/viajes-por-destino` |
+| `fn_ranking_conductores(p_limite)` | Función (solo lectura) | Conductores con más viajes completados y mejor calificación (máximo 50). La usa `GET /api/v1/reportes/conductores-destacados` |
+| `sp_limpiar_ubicaciones_viajes_cerrados()` | Procedimiento (`CALL`) | Privacidad (HU-08): borra la última ubicación de los viajes completados o cancelados. Devuelve las filas afectadas |
+| `sp_depurar_registros_expirados(p_dias)` | Procedimiento (`CALL`) | Borra sesiones (refresh tokens) y códigos de verificación vencidos o revocados hace más de `p_dias` días (30 por defecto). Nunca toca sesiones vigentes |
+
+**Manejo de errores (equivalente a try/catch):** los dos procedimientos modifican datos, así que encierran su
+trabajo en un bloque `BEGIN … EXCEPTION WHEN OTHERS … END`. Si algo falla (por ejemplo, falta de permisos o una tabla
+bloqueada), PostgreSQL deshace todo lo que el bloque alcanzó a hacer y el procedimiento devuelve un error en español con
+el motivo, el código de PostgreSQL y la aclaración de que no se modificó nada. Los parámetros se validan antes
+(`sp_depurar_registros_expirados` rechaza `p_dias` menor a 1) y al terminar bien se informa cuántos registros cambiaron
+con `RAISE NOTICE`. Las funciones son de solo lectura (`LANGUAGE sql`, que no admite bloques `EXCEPTION`) y no lo necesitan.
+
+Las reglas de negocio siguen en el dominio, como pide la arquitectura limpia. La base de datos solo resume y
+depura datos. La API llama a las funciones desde Infrastructure (`Persistence/ReportesPostgres.cs`) a través de la
+interfaz `IReportesBaseDatos` de Application, siempre con parámetros de Npgsql y nunca concatenando texto.
+
+Ejemplos en el SQL Editor de Neon:
+
+```sql
+SELECT * FROM fn_reporte_viajes_por_destino(now() - interval '30 days', now());
+SELECT * FROM fn_ranking_conductores(10);
+CALL sp_limpiar_ubicaciones_viajes_cerrados();
+CALL sp_depurar_registros_expirados(30);
+```
+
+Archivos: el script para Neon [`database/sprint5_procedimientos_almacenados.sql`](../database/sprint5_procedimientos_almacenados.sql)
+y su reversión [`database/rollback/sprint5_revertir_procedimientos_almacenados.sql`](../database/rollback/sprint5_revertir_procedimientos_almacenados.sql).
+El workflow `migraciones-bd.yml` (pasos 8 y 9) llama a cada objeto y prueba revertirlos y reaplicarlos.
+
 ## 1. Instalación (una sola vez)
 
 ```bash

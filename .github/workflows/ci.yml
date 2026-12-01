@@ -22,6 +22,22 @@ jobs:
   build-test:
     name: Compilar y probar
     runs-on: ubuntu-latest
+    # T-13: PostgreSQL desechable para las pruebas de integración de los procedimientos almacenados
+    # (ReportesPostgresIntegracionTests). Nunca se conecta a Neon.
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: karider
+          POSTGRES_DB: karider_pruebas
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U karider -d karider_pruebas"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      KARIDER_PRUEBAS_PG: Host=localhost;Port=5432;Database=karider_pruebas;Username=karider
     steps:
       - uses: actions/checkout@v4
 

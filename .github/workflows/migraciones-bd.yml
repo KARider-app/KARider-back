@@ -88,3 +88,20 @@ jobs:
           dotnet ef database update $EF_OPTS
           dotnet ef migrations list $EF_OPTS
           psql -c "SELECT count(*) AS migraciones_aplicadas FROM __ef_migrations_history;"
+
+      - name: 8. Procedimientos almacenados y funciones (T-13)
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "SELECT p.proname AS nombre, CASE p.prokind WHEN 'p' THEN 'PROCEDURE' ELSE 'FUNCTION' END AS tipo, pg_get_function_identity_arguments(p.oid) AS argumentos FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND (p.proname LIKE 'fn\_%' OR p.proname LIKE 'sp\_%') ORDER BY 2, 1;"
+          psql -v ON_ERROR_STOP=1 -c "SELECT * FROM fn_resumen_aportes_viaje(gen_random_uuid());"
+          psql -v ON_ERROR_STOP=1 -c "SELECT * FROM fn_estadisticas_usuario(gen_random_uuid());"
+          psql -v ON_ERROR_STOP=1 -c "SELECT * FROM fn_reporte_viajes_por_destino(now() - interval '30 days', now());"
+          psql -v ON_ERROR_STOP=1 -c "SELECT * FROM fn_ranking_conductores(10);"
+          psql -v ON_ERROR_STOP=1 -c "CALL sp_limpiar_ubicaciones_viajes_cerrados();"
+          psql -v ON_ERROR_STOP=1 -c "CALL sp_depurar_registros_expirados(30);"
+
+      - name: 9. Revertir y reaplicar solo los procedimientos almacenados
+        run: |
+          dotnet ef database update Sprint4_CoordenadasRealesPuntosEncuentro $EF_OPTS
+          psql -c "SELECT count(*) AS rutinas_tras_revertir FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND (p.proname LIKE 'fn\_%' OR p.proname LIKE 'sp\_%');"
+          dotnet ef database update $EF_OPTS
+          psql -c "SELECT count(*) AS rutinas_tras_reaplicar FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND (p.proname LIKE 'fn\_%' OR p.proname LIKE 'sp\_%');"

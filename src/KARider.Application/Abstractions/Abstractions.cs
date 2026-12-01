@@ -101,3 +101,15 @@ public interface IServicioMapas
     /// <summary>Ruta en auto que pasa por los puntos en orden (mínimo 2).</summary>
     Task<RutaCalculada?> CalcularRutaAsync(IReadOnlyList<PuntoGeo> puntos, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// T-13: consultas que resuelve PostgreSQL con funciones almacenadas (ver la migración Sprint5_ProcedimientosAlmacenados).
+/// </summary>
+public interface IReportesBaseDatos
+{
+    /// <summary>fn_reporte_viajes_por_destino: viajes con salida en [<paramref name="desde"/>, <paramref name="hasta"/>).</summary>
+    Task<IReadOnlyList<KARider.Application.Features.Reportes.ViajesPorDestinoDto>> ViajesPorDestinoAsync(DateTimeOffset desde, DateTimeOffset hasta, CancellationToken cancellationToken = default);
+
+    /// <summary>fn_ranking_conductores: conductores con más viajes completados y mejor calificación.</summary>
+    Task<IReadOnlyList<KARider.Application.Features.Reportes.ConductorDestacadoDto>> ConductoresDestacadosAsync(int limite, CancellationToken cancellationToken = default);
+}
