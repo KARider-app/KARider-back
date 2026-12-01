@@ -1,5 +1,7 @@
 # Auditoría técnica · KARider (Backend + Frontend)
 
+> **Nota (29/11/2026):** las ramas se renombraron a la convención de `docs/flujo-ramas.md` (`tipo/persona-SprintN-clave-tema`, con los sprints 1 a 5 del backlog). En este reporte se actualizaron los nombres para que coincidan con GitHub.
+
 **Fecha:** 13 de noviembre de 2026
 **Alcance:** `aric92045-blip/KARider-back` (.NET 9 · PostgreSQL) y `aric92045-blip/KARider-front` (Vue 3 · Vite · PWA), arquitectura, GitFlow, GitHub, CI/CD, SonarCloud, seguridad e integración.
 **Método:** se leyó el código y se ejecutaron las herramientas de cada stack. La configuración real de GitHub y SonarCloud se consultó por API, con permisos de colaborador *write*, no de administrador. Todas las correcciones se validaron en local con los mismos pasos del CI.
@@ -81,7 +83,7 @@ Efecto comprobado: los PR #31 a #34 pasaron a **`REVIEW_REQUIRED`** y no se pued
 | # | Criticidad | Repo | Archivo(s) | Problema | Solución |
 |---|---|---|---|---|---|
 | B1 | **Crítico** | front | `deploy/server.js` | Una petición con byte nulo (`/%00`) hacía que `fs.stat` lanzara `ERR_INVALID_ARG_VALUE` sin control y **el proceso terminaba**. Cualquiera podía dejar el sitio caído repitiéndola. **[verificado]** con el servidor levantado en local, no contra producción. | **Aplicada** (`bugfix/…`): al arrancar se indexan los archivos de `dist/`, y la ruta del navegador solo se usa como clave del índice, nunca toca el sistema de archivos. Lógica en `deploy/manejador.js` con 16 pruebas. |
-| B2 | **Crítico** | back | `.github/workflows/main_karider-back.yml` (solo en `main`) | Workflow generado por el portal de Azure. Despliega en cada push a `main` **en paralelo** con `deploy-azure.yml`, **sin pruebas**, sin prueba de humo y sin control de concurrencia. Si las pruebas fallan, `deploy-azure` se detiene pero este publica igual. `deploy-azure.yml` ya decía que lo reemplazaba. **[verificado]**: cada push a `main` muestra dos ejecuciones de despliegue. | **Aplicada** (`hotfix/eliminar-workflow-duplicado-azure`, sale de `main`): se elimina el archivo. |
+| B2 | **Crítico** | back | `.github/workflows/main_karider-back.yml` (solo en `main`) | Workflow generado por el portal de Azure. Despliega en cada push a `main` **en paralelo** con `deploy-azure.yml`, **sin pruebas**, sin prueba de humo y sin control de concurrencia. Si las pruebas fallan, `deploy-azure` se detiene pero este publica igual. `deploy-azure.yml` ya decía que lo reemplazaba. **[verificado]**: cada push a `main` muestra dos ejecuciones de despliegue. | **Aplicada** (`hotfix/kazumi-Sprint4-T07-eliminar-workflow-duplicado-azure`, sale de `main`): se elimina el archivo. |
 | B3 | **Alto** | ambos | `deploy-azure.yml`, `deploy.yml` | `workflow_dispatch` permite ejecutar el despliegue **eligiendo cualquier rama**, y cualquier colaborador *write* puede publicar código no revisado. | **Aplicada**: los jobs de despliegue solo corren con `github.ref == 'refs/heads/main'`. |
 | B4 | **Alto** | front | `package-lock.json` | Vulnerabilidades altas en dependencias de producción: `zod` 4.6.5 (agotamiento de memoria) y `follow-redirects` 1.16.1 vía `axios` (reenvío de credenciales en redirecciones). **[verificado]** con `npm audit --omit=dev`. | **Aplicada**: `zod` pasa a 4.6.7 y `axios` a 1.21.1 (`follow-redirects` 1.16.3). Ahora `npm audit --omit=dev` da **0**. |
 | B5 | **Alto** | back | `Directory.Build.props`, `global.json` | `net9.0` es STS. Según la política de soporte de Microsoft (24 meses para STS), su soporte terminó el 10 de noviembre de 2026; **conviene confirmar la fecha** en la página oficial de *.NET support policy*. Dejará de recibir parches de seguridad. | **Recomendada**: migrar a .NET 10 LTS en una rama `feature/` dedicada: TargetFramework, paquetes `Microsoft.*`, `Npgsql.*` y `EFCore.*` a la versión 10, y probar las migraciones. Dependabot quedó configurado para no proponer saltos de versión mayor de estos paquetes por separado. |
@@ -129,7 +131,7 @@ Efecto comprobado: los PR #31 a #34 pasaron a **`REVIEW_REQUIRED`** y no se pued
 | `develop` | 1 commit no está en `main` (`237be0d`) | 13-nov | Integración. |
 | `release` | 6 (merges de promoción) | 13-nov | Rama permanente intermedia; no es GitFlow estándar. Retirarla cuando haya protección de ramas (ver C3). |
 | `Sprint1`, `Sprint-2` | 1 merge cada una | oct | **Contenido ya integrado** (ambos padres del merge están en `develop`). Obsoletas. |
-| `Arleth-Sprint1-HU-04…`, `Arleth-Sprint1-HU-05…`, `HU-09-editar-viaje-backend`, `Rocio-Sprint2-HU-06-07-08-ReservarViaje`, `feature/Sprint3-*` (3), `feature/kazumi-*` (5) | 0 | oct–nov | Integradas. Se **conservan** por decisión del equipo, como evidencia del trabajo por HU. |
+| `feature/arleth-Sprint1-HU04…`, `feature/arleth-Sprint1-HU05…`, `feature/arleth-Sprint3-HU09-editar-viaje-backend`, `feature/rocio-Sprint2-HU06-HU07-HU08-reservar-viaje`, `feature/arleth-Sprint2-T03-*` (3), `feature/kazumi-*` (5) | 0 | oct–nov | Integradas. Se **conservan** por decisión del equipo, como evidencia del trabajo por HU. |
 
 **KARider-front**
 
@@ -139,7 +141,7 @@ Efecto comprobado: los PR #31 a #34 pasaron a **`REVIEW_REQUIRED`** y no se pued
 | `develop` | — | 13-nov | Integración. |
 | `release` | 6 (merges de promoción) | 13-nov | Origen actual de producción. Retirarla tras la transición. |
 | `Sprint1` (2), `Sprint-2` (1) | merges | oct | **Contenido ya integrado.** Obsoletas. |
-| `Arleth_*` (2), `HU-09-editar-viaje`, `Rocio_*`, `design/rebrand-mockups`, `docs/historias-usuario`, `feature/Sprint3-*` (3), `feature/kazumi-*` (8) | 0 | oct–nov | Integradas. Se conservan. |
+| `feature/arleth-Sprint1-*` (2), `feature/arleth-Sprint3-HU09-editar-viaje`, `feature/rocio-Sprint2-*`, `feature/arleth-Sprint4-T04-HU11-rediseno-mockups`, `docs/arleth-Sprint4-T10-historias-usuario`, `feature/arleth-Sprint2-T03-*` (3), `feature/kazumi-*` (8) | 0 | oct–nov | Integradas. Se conservan. |
 
 **No se eliminó ninguna rama.** Ninguna tiene trabajo exclusivo, así que eliminar cualquiera sería seguro. Aun así, el equipo decidió conservarlas como evidencia por HU; si en algún momento se quieren limpiar, se pueden convertir en etiquetas `archivo/<rama>` antes de borrarlas.
 
@@ -276,19 +278,19 @@ Todos los cambios están en **ramas locales**, sin push y sin PR. Los commits va
 
 | Rama | Commit | Archivos | Motivo |
 |---|---|---|---|
-| `feature/kazumi-Sprint4-auditoria-devops` (sale de `develop`) | `style: fin de línea LF…` | `.gitattributes`, `HistorialEdicionViaje.cs`, `PerfilServiceTests.cs`, `RutaViajeServiceTests.cs` | B10 (solo espacios y saltos de línea) |
+| `feature/kazumi-Sprint4-T07-auditoria-devops` (sale de `develop`) | `style: fin de línea LF…` | `.gitattributes`, `HistorialEdicionViaje.cs`, `PerfilServiceTests.cs`, `RutaViajeServiceTests.cs` | B10 (solo espacios y saltos de línea) |
 | | `ci: lint con dotnet format y despliegue solo desde main` | `ci.yml`, `deploy-azure.yml` | B3, B9 |
 | | `docs: plantillas…` | `.github/{CODEOWNERS,dependabot.yml,pull_request_template.md,ISSUE_TEMPLATE/*}`, `docs/flujo-ramas.md` | B11 |
 | | (este reporte) | `AUDIT_REPORT.md` | Entregable |
-| `hotfix/eliminar-workflow-duplicado-azure` (sale de `main`) | `ci: eliminar el workflow de despliegue duplicado…` | `.github/workflows/main_karider-back.yml` (eliminado) | B2 |
+| `hotfix/kazumi-Sprint4-T07-eliminar-workflow-duplicado-azure` (sale de `main`) | `ci: eliminar el workflow de despliegue duplicado…` | `.github/workflows/main_karider-back.yml` (eliminado) | B2 |
 
 ### KARider-front
 
 | Rama | Commit | Archivos | Motivo |
 |---|---|---|---|
-| `bugfix/kazumi-Sprint4-seguridad-servidor-y-dependencias` (sale de `develop`) | `fix(seguridad): el servidor del front se caía…` | `deploy/server.js`, `deploy/manejador.js` (nuevo), `deploy/manejador.d.ts`, `src/__tests__/servidorEstatico.spec.ts`, `vitest.config.ts`, `deploy.yml` (copia `manejador.js`) | B1 y alertas S2083 |
+| `bugfix/kazumi-Sprint4-T08-seguridad-servidor-y-dependencias` (sale de `develop`) | `fix(seguridad): el servidor del front se caía…` | `deploy/server.js`, `deploy/manejador.js` (nuevo), `deploy/manejador.d.ts`, `src/__tests__/servidorEstatico.spec.ts`, `vitest.config.ts`, `deploy.yml` (copia `manejador.js`) | B1 y alertas S2083 |
 | | `fix(deps): actualizar axios y zod…` | `package-lock.json` | B4 |
-| `feature/kazumi-Sprint4-auditoria-devops` (**apilada** sobre la anterior) | `ci: validar formato, tipos, lint…` | `ci.yml`, `sonarcloud.yml`, prettier en 3 archivos | B8 |
+| `feature/kazumi-Sprint4-T07-auditoria-devops` (**apilada** sobre la anterior) | `ci: validar formato, tipos, lint…` | `ci.yml`, `sonarcloud.yml`, prettier en 3 archivos | B8 |
 | | `ci: desplegar el front a producción solo desde main` | `deploy.yml` | B3, B12 |
 | | `docs: plantillas…` | `.github/*`, `docs/flujo-ramas.md` | B11 |
 | | (este reporte) | `AUDIT_REPORT.md` | Entregable |
@@ -377,10 +379,10 @@ Alternativa por CLI con un token de administrador: `gh api -X POST repos/aric920
 **H10. Plan .NET 10 LTS (B5).** Una rama `feature/` dedicada con migración del framework y los paquetes, y pruebas completas, incluido `migraciones-bd.yml`.
 
 **H11. Orden de fusión de los PR de esta auditoría**, una vez autorizados:
-1. back `hotfix/eliminar-workflow-duplicado-azure` → `main`. El archivo no existe en `develop`, así que no requiere *back-merge*.
-2. back `feature/kazumi-Sprint4-auditoria-devops` → `develop`.
-3. front `bugfix/kazumi-Sprint4-seguridad-servidor-y-dependencias` → `develop`.
-4. front `feature/kazumi-Sprint4-auditoria-devops` → `develop`. Va apilada sobre la anterior: tras fusionar la 3 su diff se reduce solo.
+1. back `hotfix/kazumi-Sprint4-T07-eliminar-workflow-duplicado-azure` → `main`. El archivo no existe en `develop`, así que no requiere *back-merge*.
+2. back `feature/kazumi-Sprint4-T07-auditoria-devops` → `develop`.
+3. front `bugfix/kazumi-Sprint4-T08-seguridad-servidor-y-dependencias` → `develop`.
+4. front `feature/kazumi-Sprint4-T07-auditoria-devops` → `develop`. Va apilada sobre la anterior: tras fusionar la 3 su diff se reduce solo.
 5. front `release → main` (sincronizar producción), y luego `develop → main` para desplegar la corrección B1 por el nuevo flujo.
 
 ---

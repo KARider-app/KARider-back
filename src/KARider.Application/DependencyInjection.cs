@@ -6,6 +6,7 @@ using KARider.Application.Features.Calificaciones;
 using KARider.Application.Features.Catalogos;
 using KARider.Application.Features.Notificaciones;
 using KARider.Application.Features.Perfil;
+using KARider.Application.Features.Reportes;
 using KARider.Application.Features.Reservas;
 using KARider.Application.Features.Vehiculos;
 using KARider.Application.Features.Viajes;
@@ -47,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<ViajeService>();
         services.AddScoped<RutaViajeService>();
         services.AddScoped<CierreAutomaticoService>();
+        services.AddScoped<ReporteService>();
         services.AddScoped<ReservaService>();
         services.AddScoped<CalificacionService>();
         services.AddScoped<PerfilService>();
