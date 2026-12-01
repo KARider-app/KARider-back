@@ -41,6 +41,13 @@ y su reversión [`database/rollback/sprint4_revertir_coordenadas_puntos_encuentr
 | `sp_limpiar_ubicaciones_viajes_cerrados()` | Procedimiento (`CALL`) | Privacidad (HU-08): borra la última ubicación de los viajes completados o cancelados. Devuelve las filas afectadas |
 | `sp_depurar_registros_expirados(p_dias)` | Procedimiento (`CALL`) | Borra sesiones (refresh tokens) y códigos de verificación vencidos o revocados hace más de `p_dias` días (30 por defecto). Nunca toca sesiones vigentes |
 
+**Manejo de errores (equivalente a try/catch):** los dos procedimientos modifican datos, así que encierran su
+trabajo en un bloque `BEGIN … EXCEPTION WHEN OTHERS … END`. Si algo falla (por ejemplo, falta de permisos o una tabla
+bloqueada), PostgreSQL deshace todo lo que el bloque alcanzó a hacer y el procedimiento devuelve un error en español con
+el motivo, el código de PostgreSQL y la aclaración de que no se modificó nada. Los parámetros se validan antes
+(`sp_depurar_registros_expirados` rechaza `p_dias` menor a 1) y al terminar bien se informa cuántos registros cambiaron
+con `RAISE NOTICE`. Las funciones son de solo lectura (`LANGUAGE sql`, que no admite bloques `EXCEPTION`) y no lo necesitan.
+
 Las reglas de negocio siguen en el dominio, como pide la arquitectura limpia. La base de datos solo resume y
 depura datos. La API llama a las funciones desde Infrastructure (`Persistence/ReportesPostgres.cs`) a través de la
 interfaz `IReportesBaseDatos` de Application, siempre con parámetros de Npgsql y nunca concatenando texto.

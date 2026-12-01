@@ -6,7 +6,8 @@
 --     fn_estadisticas_usuario(usuario)          · viajes como conductor/pasajero y reputación
 --     fn_reporte_viajes_por_destino(desde, hasta) · reporte por destino (lo usa GET /api/v1/reportes/viajes-por-destino)
 --     fn_ranking_conductores(limite)            · conductores destacados (GET /api/v1/reportes/conductores-destacados)
---   Procedimientos de mantenimiento (solo se ejecutan con CALL):
+--   Procedimientos de mantenimiento (solo se ejecutan con CALL; con manejo de errores tipo try/catch:
+--   si algo falla se deshace todo y se informa el error en español):
 --     sp_limpiar_ubicaciones_viajes_cerrados()  · borra la ubicación de viajes completados o cancelados
 --     sp_depurar_registros_expirados(dias)      · borra sesiones y códigos vencidos hace más de N días
 -- Se puede ejecutar en el SQL Editor de Neon. Usa CREATE OR REPLACE, así que repetirlo no causa errores
@@ -128,16 +129,35 @@ $$;
 CREATE OR REPLACE PROCEDURE sp_limpiar_ubicaciones_viajes_cerrados(INOUT p_filas integer DEFAULT NULL)
 LANGUAGE plpgsql
 AS $$
+DECLARE
+    v_estado text;
+    v_mensaje text;
+    v_detalle text;
 BEGIN
-    UPDATE viajes
-       SET ubicacion_latitud = NULL,
-           ubicacion_longitud = NULL,
-           ubicacion_actualizada_en = NULL
-     WHERE estado IN ('Completado', 'Cancelado')
-       AND (ubicacion_latitud IS NOT NULL
-            OR ubicacion_longitud IS NOT NULL
-            OR ubicacion_actualizada_en IS NOT NULL);
-    GET DIAGNOSTICS p_filas = ROW_COUNT;
+    BEGIN
+        UPDATE viajes
+           SET ubicacion_latitud = NULL,
+               ubicacion_longitud = NULL,
+               ubicacion_actualizada_en = NULL
+         WHERE estado IN ('Completado', 'Cancelado')
+           AND (ubicacion_latitud IS NOT NULL
+                OR ubicacion_longitud IS NOT NULL
+                OR ubicacion_actualizada_en IS NOT NULL);
+        GET DIAGNOSTICS p_filas = ROW_COUNT;
+    EXCEPTION
+        WHEN OTHERS THEN
+            -- Equivalente a try/catch: el bloque se deshace completo y se informa el error.
+            GET STACKED DIAGNOSTICS v_estado = RETURNED_SQLSTATE,
+                                    v_mensaje = MESSAGE_TEXT,
+                                    v_detalle = PG_EXCEPTION_DETAIL;
+            RAISE EXCEPTION USING
+                ERRCODE = v_estado,
+                MESSAGE = format('No se pudieron limpiar las ubicaciones: %s', v_mensaje),
+                DETAIL = coalesce(nullif(v_detalle, ''), format('Código de error de PostgreSQL: %s.', v_estado)),
+                HINT = 'No se modificó ningún viaje: la operación se deshizo completa.';
+    END;
+
+    RAISE NOTICE 'Ubicaciones borradas de % viajes cerrados.', p_filas;
 END;
 $$;
 
@@ -149,20 +169,40 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     v_limite timestamptz;
+    v_estado text;
+    v_mensaje text;
+    v_detalle text;
 BEGIN
     IF p_dias IS NULL OR p_dias < 1 THEN
-        RAISE EXCEPTION 'p_dias debe ser al menos 1 (se recibió %)', p_dias;
+        RAISE EXCEPTION USING
+            ERRCODE = 'invalid_parameter_value',
+            MESSAGE = format('p_dias debe ser al menos 1 (se recibió %s)', coalesce(p_dias::text, 'NULL'));
     END IF;
     v_limite := now() - make_interval(days => p_dias);
 
-    DELETE FROM refresh_tokens
-     WHERE expira_en < v_limite
-        OR (revocado_en IS NOT NULL AND revocado_en < v_limite);
-    GET DIAGNOSTICS p_tokens = ROW_COUNT;
+    BEGIN
+        DELETE FROM refresh_tokens
+         WHERE expira_en < v_limite
+            OR (revocado_en IS NOT NULL AND revocado_en < v_limite);
+        GET DIAGNOSTICS p_tokens = ROW_COUNT;
 
-    DELETE FROM codigos_verificacion
-     WHERE expira_en < v_limite;
-    GET DIAGNOSTICS p_codigos = ROW_COUNT;
+        DELETE FROM codigos_verificacion
+         WHERE expira_en < v_limite;
+        GET DIAGNOSTICS p_codigos = ROW_COUNT;
+    EXCEPTION
+        WHEN OTHERS THEN
+            -- Equivalente a try/catch: se deshacen los dos DELETE (todo o nada) y se informa el error.
+            GET STACKED DIAGNOSTICS v_estado = RETURNED_SQLSTATE,
+                                    v_mensaje = MESSAGE_TEXT,
+                                    v_detalle = PG_EXCEPTION_DETAIL;
+            RAISE EXCEPTION USING
+                ERRCODE = v_estado,
+                MESSAGE = format('No se pudieron depurar los registros expirados: %s', v_mensaje),
+                DETAIL = coalesce(nullif(v_detalle, ''), format('Código de error de PostgreSQL: %s.', v_estado)),
+                HINT = 'No se borró nada: la operación se deshizo completa.';
+    END;
+
+    RAISE NOTICE 'Depuración: % sesiones y % códigos eliminados (más de % días).', p_tokens, p_codigos, p_dias;
 END;
 $$;
 
