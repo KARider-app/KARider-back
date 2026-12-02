@@ -217,6 +217,55 @@ public sealed class ReservaServiceTests
         Assert.Equal("RESERVA_ESTADO_INVALIDO", resultado.Error.Code);
     }
 
+    /// <summary>
+    /// HU-07 confirma toda reserva automáticamente al crearse, así que hoy nunca queda Pendiente; estas
+    /// pruebas fuerzan ese estado por reflexión para verificar que Aceptar/Rechazar sí la resuelven
+    /// correctamente si una futura revisión manual del conductor la reintrodujera.
+    /// </summary>
+    private static void ForzarPendiente(Reserva reserva) =>
+        typeof(Reserva).GetProperty(nameof(Reserva.Estado))!.SetValue(reserva, EstadoReserva.Pendiente);
+
+    [Fact]
+    public async Task Aceptar_una_reserva_pendiente_la_confirma_y_notifica_al_pasajero()
+    {
+        var viajeId = await SembrarViajeDisponibleAsync();
+        var reservaId = await SembrarReservaAsync(viajeId);
+        await using (var db = NuevoContexto())
+        {
+            ForzarPendiente(await db.Reservas.SingleAsync(r => r.Id == reservaId));
+            await db.SaveChangesAsync();
+        }
+
+        await using var servicio = NuevoContexto();
+        var resultado = await Servicio(servicio).AceptarAsync(_conductorId, reservaId, default);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Equal("Confirmada", resultado.Value.Estado.ToString());
+        await using var verificar = NuevoContexto();
+        Assert.Contains(verificar.Notificaciones, n => n.UsuarioId == _pasajeroId && n.Tipo == TipoNotificacion.ReservaConfirmada);
+    }
+
+    [Fact]
+    public async Task Rechazar_una_reserva_pendiente_la_rechaza_libera_el_asiento_y_notifica_al_pasajero()
+    {
+        var viajeId = await SembrarViajeDisponibleAsync(asientos: 3);
+        var reservaId = await SembrarReservaAsync(viajeId, asientos: 2);
+        await using (var db = NuevoContexto())
+        {
+            ForzarPendiente(await db.Reservas.SingleAsync(r => r.Id == reservaId));
+            await db.SaveChangesAsync();
+        }
+
+        await using var servicio = NuevoContexto();
+        var resultado = await Servicio(servicio).RechazarAsync(_conductorId, reservaId, default);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Equal("Rechazada", resultado.Value.Estado.ToString());
+        await using var verificar = NuevoContexto();
+        Assert.Equal(3, (await verificar.Viajes.SingleAsync(v => v.Id == viajeId)).AsientosDisponibles);
+        Assert.Contains(verificar.Notificaciones, n => n.UsuarioId == _pasajeroId && n.Tipo == TipoNotificacion.ReservaRechazada);
+    }
+
     [Fact]
     public async Task Rechazar_una_reserva_inexistente_falla()
     {

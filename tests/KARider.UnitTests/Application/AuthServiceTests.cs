@@ -59,6 +59,52 @@ public sealed partial class AuthServiceTests : IDisposable
         Assert.Equal("USUARIO_MATRICULA_DUPLICADA", matriculaDuplicada.Error.Code);
     }
 
+    /// <summary>
+    /// Hash en el mismo formato V3 de <see cref="Microsoft.AspNetCore.Identity.PasswordHasher{TUser}"/>, pero
+    /// con muchas menos iteraciones que las que usa hoy el adaptador (100,000): sirve para simular una cuenta
+    /// con un hash viejo (p. ej. migrada) que debe renovarse sola al iniciar sesión correctamente.
+    /// </summary>
+    private static string HashLegado(string password)
+    {
+        var salt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        const int iteraciones = 1;
+        var subkey = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(
+            System.Text.Encoding.UTF8.GetBytes(password), salt, iteraciones,
+            System.Security.Cryptography.HashAlgorithmName.SHA256, 32);
+        var bytes = new byte[13 + salt.Length + subkey.Length];
+        bytes[0] = 0x01;
+        void EscribirBigEndian(int offset, uint valor)
+        {
+            bytes[offset] = (byte)(valor >> 24);
+            bytes[offset + 1] = (byte)(valor >> 16);
+            bytes[offset + 2] = (byte)(valor >> 8);
+            bytes[offset + 3] = (byte)valor;
+        }
+        EscribirBigEndian(1, 1); // KeyDerivationPrf.HMACSHA256
+        EscribirBigEndian(5, iteraciones);
+        EscribirBigEndian(9, (uint)salt.Length);
+        Buffer.BlockCopy(salt, 0, bytes, 13, salt.Length);
+        Buffer.BlockCopy(subkey, 0, bytes, 13 + salt.Length, subkey.Length);
+        return Convert.ToBase64String(bytes);
+    }
+
+    [Fact]
+    public async Task Login_con_un_hash_de_contrasena_antiguo_lo_renueva_sin_que_la_persona_note_nada()
+    {
+        await _auth.RegistrarAsync(Registro(), default);
+        await _auth.VerificarCorreoAsync(new VerificarCorreoRequest(Correo, _correo.UltimoCodigo!), default);
+        var usuario = await _db.Usuarios.FirstAsync(u => u.CorreoInstitucional == Correo);
+        var hashViejo = HashLegado(Password);
+        usuario.GetType().GetProperty(nameof(Usuario.PasswordHash))!.SetValue(usuario, hashViejo);
+        await _db.SaveChangesAsync();
+
+        var resultado = await _auth.LoginAsync(new LoginRequest(Correo, Password, null, false), null, default);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        var actualizado = await _db.Usuarios.FirstAsync(u => u.CorreoInstitucional == Correo);
+        Assert.NotEqual(hashViejo, actualizado.PasswordHash);
+    }
+
     [Fact]
     public async Task Login_requiere_correo_verificado_y_despues_emite_tokens()
     {

@@ -39,6 +39,39 @@ public sealed class UsuarioYCalificacionTests
     }
 
     [Fact]
+    public void Cambiar_las_placas_de_un_vehiculo_verificado_le_quita_la_verificacion()
+    {
+        var vehiculo = Vehiculo.Crear(Guid.NewGuid(), "Nissan Versa", "Azul", 2022, "HNX-421-C", 4);
+        vehiculo.MarcarVerificado();
+
+        vehiculo.Actualizar("Nissan Versa", "Azul", 2022, "HNX-999-C", 4);
+
+        Assert.False(vehiculo.Verificado);
+    }
+
+    [Fact]
+    public void Actualizar_un_vehiculo_verificado_sin_cambiar_las_placas_conserva_la_verificacion()
+    {
+        var vehiculo = Vehiculo.Crear(Guid.NewGuid(), "Nissan Versa", "Azul", 2022, "HNX-421-C", 4);
+        vehiculo.MarcarVerificado();
+
+        vehiculo.Actualizar("Versa Actualizado", "Gris", 2023, "HNX-421-C", 4);
+
+        Assert.True(vehiculo.Verificado);
+    }
+
+    [Fact]
+    public void Un_codigo_de_verificacion_recien_creado_no_esta_usado_y_al_marcarlo_si()
+    {
+        var codigo = CodigoVerificacion.Crear(Guid.NewGuid(), PropositoCodigo.VerificarCorreo, "hash", DateTimeOffset.UtcNow.AddMinutes(15));
+        Assert.False(codigo.EstaUsado);
+
+        codigo.MarcarUsado(DateTimeOffset.UtcNow);
+
+        Assert.True(codigo.EstaUsado);
+    }
+
+    [Fact]
     public void Promedio_de_calificaciones_se_actualiza_incrementalmente()
     {
         var usuario = CrearUsuario();

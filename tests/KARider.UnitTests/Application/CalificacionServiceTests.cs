@@ -70,6 +70,20 @@ public sealed class CalificacionServiceTests
         new(viajeId, evaluadoId, estrellas, etiquetas ?? ["Puntual"], comentario);
 
     [Fact]
+    public async Task Calificar_sin_etiquetas_ni_comentario_no_falla()
+    {
+        var viajeId = await SembrarViajeCompletadoAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).CalificarAsync(
+            _pasajeroId, Request(viajeId, _conductorId, comentario: null) with { Etiquetas = null }, default);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Empty(resultado.Value.Etiquetas);
+        Assert.Null(resultado.Value.Comentario);
+    }
+
+    [Fact]
     public async Task Calificar_un_viaje_inexistente_falla()
     {
         await SembrarViajeCompletadoAsync();
