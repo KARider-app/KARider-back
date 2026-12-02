@@ -33,7 +33,8 @@ public sealed class CierreAutomaticoViajesWorker(
         await EsperarAsync(EsperaInicial, stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
-            await RevisarAsync(stoppingToken);
+            // Solo lanza si la API se detiene a media revisión: el ciclo termina sin error.
+            await RevisarAsync(stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await EsperarAsync(periodo, stoppingToken);
         }
     }

@@ -78,19 +78,12 @@ public sealed class ReportesPostgres(AppDbContext db) : IReportesBaseDatos
             await conexion.OpenAsync(ct);
         }
 
-        try
+        // Si la conexión se abrió aquí, se cierra junto con el lector.
+        using (comando)
         {
             comando.Connection = conexion;
-            using var lector = await comando.ExecuteReaderAsync(ct);
+            using var lector = await comando.ExecuteReaderAsync(abrir ? CommandBehavior.CloseConnection : CommandBehavior.Default, ct);
             return await LeerTodasAsync(lector, leer, ct);
-        }
-        finally
-        {
-            comando.Dispose();
-            if (abrir)
-            {
-                conexion.Close();
-            }
         }
     }
 }
