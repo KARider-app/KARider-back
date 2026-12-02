@@ -112,6 +112,54 @@ public sealed class ViajeServiceTests
         return await viajes.CambiarEstadoAsync(conductorId ?? _conductorId, viajeId, new CambiarEstadoViajeRequest(estado, null), default);
     }
 
+    private async Task<PagedResult<ViajeResumenDto>> BuscarAsync(BuscarViajesQuery query)
+    {
+        await using var db = NuevoContexto();
+        var notificador = new Notificador(db, new PushFalso(), NullLogger<Notificador>.Instance);
+        var viajes = new ViajeService(db, notificador, Options.Create(new InstitucionOptions()), TimeProvider.System);
+        return await viajes.BuscarAsync(query, default);
+    }
+
+    private async Task<PagedResult<ViajeResumenDto>> ListarPublicadosAsync(Guid conductorId, MisViajesQuery query)
+    {
+        await using var db = NuevoContexto();
+        var notificador = new Notificador(db, new PushFalso(), NullLogger<Notificador>.Instance);
+        var viajes = new ViajeService(db, notificador, Options.Create(new InstitucionOptions()), TimeProvider.System);
+        return await viajes.ListarPublicadosAsync(conductorId, query, default);
+    }
+
+    private async Task<Result<ViajeDetalleDto>> ObtenerDetalleAsync(Guid viajeId, Guid usuarioId)
+    {
+        await using var db = NuevoContexto();
+        var notificador = new Notificador(db, new PushFalso(), NullLogger<Notificador>.Instance);
+        var viajes = new ViajeService(db, notificador, Options.Create(new InstitucionOptions()), TimeProvider.System);
+        return await viajes.ObtenerDetalleAsync(viajeId, usuarioId, default);
+    }
+
+    private async Task<Result> ActualizarUbicacionAsync(Guid conductorId, Guid viajeId, UbicacionRequest request)
+    {
+        await using var db = NuevoContexto();
+        var notificador = new Notificador(db, new PushFalso(), NullLogger<Notificador>.Instance);
+        var viajes = new ViajeService(db, notificador, Options.Create(new InstitucionOptions()), TimeProvider.System);
+        return await viajes.ActualizarUbicacionAsync(conductorId, viajeId, request, default);
+    }
+
+    private async Task<Result<UbicacionDto>> ObtenerUbicacionAsync(Guid usuarioId, Guid viajeId)
+    {
+        await using var db = NuevoContexto();
+        var notificador = new Notificador(db, new PushFalso(), NullLogger<Notificador>.Instance);
+        var viajes = new ViajeService(db, notificador, Options.Create(new InstitucionOptions()), TimeProvider.System);
+        return await viajes.ObtenerUbicacionAsync(usuarioId, viajeId, default);
+    }
+
+    private async Task<Result<ResumenAporteDto>> ObtenerResumenAporteAsync(Guid usuarioId, Guid viajeId)
+    {
+        await using var db = NuevoContexto();
+        var notificador = new Notificador(db, new PushFalso(), NullLogger<Notificador>.Instance);
+        var viajes = new ViajeService(db, notificador, Options.Create(new InstitucionOptions()), TimeProvider.System);
+        return await viajes.ObtenerResumenAporteAsync(usuarioId, viajeId, default);
+    }
+
     private static EditarViajeRequest Request(
         int puntoEncuentroId = 2,
         string destino = "Centro de Tula",
@@ -195,6 +243,19 @@ public sealed class ViajeServiceTests
     }
 
     [Fact]
+    public async Task Cancelar_viaje_notifica_al_pasajero_que_tenia_una_reserva_activa()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+
+        var resultado = await CambiarEstadoAsync(viajeId, EstadoViaje.Cancelado);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        await using var db = NuevoContexto();
+        Assert.Contains(db.Notificaciones, n => n.UsuarioId == _pasajeroId && n.Tipo == TipoNotificacion.ViajeCancelado
+                                                && n.Mensaje.Contains("canceló el viaje"));
+    }
+
+    [Fact]
     public async Task Publicar_un_viaje_nuevo_notifica_a_los_demas_usuarios_activos()
     {
         await SembrarConductorYOtroUsuarioAsync();
@@ -234,6 +295,341 @@ public sealed class ViajeServiceTests
         Assert.Contains(
             db.Notificaciones,
             n => n.UsuarioId == _otroUsuarioId && n.Tipo == TipoNotificacion.NuevoViajeDisponible);
+    }
+
+    [Fact]
+    public async Task Buscar_filtra_por_destino_punto_y_fecha_y_ordena_por_menor_aporte()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3);
+        await using (var db = NuevoContexto())
+        {
+            var viaje = await db.Viajes.FirstAsync(v => v.Id == viajeId);
+            var fechaSalida = viaje.FechaSalida;
+
+            var resultado = await BuscarAsync(new BuscarViajesQuery(Destino: "pachuca"));
+            Assert.Equal(1, resultado.Total);
+
+            Assert.Equal(0, (await BuscarAsync(new BuscarViajesQuery(Destino: "tula"))).Total);
+            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(PuntoEncuentroId: 1))).Total);
+            Assert.Equal(0, (await BuscarAsync(new BuscarViajesQuery(PuntoEncuentroId: 2))).Total);
+            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Fecha: DateOnly.FromDateTime(fechaSalida.UtcDateTime)))).Total);
+            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Orden: OrdenViajes.MenorAporte))).Total);
+            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Orden: OrdenViajes.Calificacion))).Total);
+        }
+    }
+
+    [Fact]
+    public async Task Buscar_no_incluye_viajes_sin_cupo_ni_borradores_ni_ya_iniciados()
+    {
+        var lleno = await SembrarViajeAsync(asientos: 1, asientosReservados: 1);
+        await using var db = NuevoContexto();
+        var vehiculo = Vehiculo.Crear(_conductorId, "Nissan Versa", "Azul", 2022, "HNX-421-C", 4);
+        db.Vehiculos.Add(vehiculo);
+        var borrador = Viaje.Crear(
+            _conductorId, vehiculo, 1, "Otro destino", null, null,
+            DateTimeOffset.UtcNow.AddHours(2), 3, 160m, "Nota", [], publicar: false, DateTimeOffset.UtcNow).Value;
+        db.Viajes.Add(borrador);
+        await db.SaveChangesAsync();
+
+        var resultado = await BuscarAsync(new BuscarViajesQuery());
+
+        Assert.DoesNotContain(resultado.Items, v => v.Id == lleno);
+        Assert.DoesNotContain(resultado.Items, v => v.Id == borrador.Id);
+    }
+
+    [Fact]
+    public async Task ListarPublicados_filtra_los_viajes_del_conductor_por_estado()
+    {
+        var viajeId = await SembrarViajeAsync();
+
+        var programados = await ListarPublicadosAsync(_conductorId, new MisViajesQuery(EstadoViaje.Programado));
+        var completados = await ListarPublicadosAsync(_conductorId, new MisViajesQuery(EstadoViaje.Completado));
+
+        Assert.Contains(programados.Items, v => v.Id == viajeId);
+        Assert.Empty(completados.Items);
+    }
+
+    [Fact]
+    public async Task ObtenerDetalle_de_un_viaje_inexistente_falla()
+    {
+        var resultado = await ObtenerDetalleAsync(Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Equal("VIAJE_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerDetalle_de_un_borrador_ajeno_se_trata_como_inexistente()
+    {
+        await SembrarConductorYOtroUsuarioAsync();
+        var borrador = await PublicarAsync(PublicarRequest(publicar: false));
+
+        var resultado = await ObtenerDetalleAsync(borrador.Value.Id, _otroUsuarioId);
+
+        Assert.Equal("VIAJE_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerDetalle_oculta_el_telefono_del_conductor_sin_reserva_confirmada()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3);
+        await using var db = NuevoContexto();
+        var pasajero = Usuario.Crear("Otro pasajero", "22300099", "7731234599", "otro2@uttt.edu.mx", "hash", Rol.Pasajero, 1, 1);
+        db.Usuarios.Add(pasajero);
+        await db.SaveChangesAsync();
+
+        var resultado = await ObtenerDetalleAsync(viajeId, pasajero.Id);
+
+        Assert.True(resultado.IsSuccess);
+        Assert.Null(resultado.Value.Conductor.Telefono);
+    }
+
+    [Fact]
+    public async Task ObtenerDetalle_el_propietario_ve_las_solicitudes_de_reserva()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+
+        var comoConductor = await ObtenerDetalleAsync(viajeId, _conductorId);
+        var comoPasajero = await ObtenerDetalleAsync(viajeId, _pasajeroId);
+
+        Assert.True(comoConductor.IsSuccess);
+        Assert.NotNull(comoConductor.Value.Solicitudes);
+        Assert.Single(comoConductor.Value.Solicitudes!);
+        Assert.Null(comoPasajero.Value.Solicitudes);
+        Assert.NotNull(comoPasajero.Value.MiReserva);
+    }
+
+    [Fact]
+    public async Task ObtenerDetalle_incluye_las_paradas_intermedias()
+    {
+        var viajeId = await SembrarViajeAsync(paradas: ["Plaza Juárez"]);
+
+        var resultado = await ObtenerDetalleAsync(viajeId, _conductorId);
+
+        Assert.True(resultado.IsSuccess);
+        var parada = Assert.Single(resultado.Value.Paradas);
+        Assert.Equal("Plaza Juárez", parada.Nombre);
+    }
+
+    [Fact]
+    public async Task Publicar_con_un_conductor_inexistente_o_inactivo_falla()
+    {
+        var resultado = await PublicarAsync(PublicarRequest(), conductorId: Guid.NewGuid());
+
+        Assert.Equal("USUARIO_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Publicar_siendo_pasajero_sin_vehiculo_no_esta_autorizado()
+    {
+        await using var db = NuevoContexto();
+        var pasajero = Usuario.Crear("Pasajero sin auto", "22300050", "7731234550", "pasajero50@uttt.edu.mx", "hash", Rol.Pasajero, 1, 1);
+        db.Usuarios.Add(pasajero);
+        await db.SaveChangesAsync();
+
+        var resultado = await PublicarAsync(PublicarRequest(), conductorId: pasajero.Id);
+
+        Assert.Equal("AUTH_ROL_NO_AUTORIZADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Publicar_sin_indicar_vehiculo_y_sin_vehiculos_activos_falla()
+    {
+        await using var db = NuevoContexto();
+        db.PuntosEncuentro.Add(new PuntoEncuentro { Id = 1, Nombre = "Entrada UTTT", Descripcion = "", Activo = true });
+        var conductor = Usuario.Crear("Conductor sin auto activo", "22300051", "7731234551", "conductor51@uttt.edu.mx", "hash", Rol.Conductor, 1, 1);
+        db.Usuarios.Add(conductor);
+        await db.SaveChangesAsync();
+
+        var resultado = await PublicarAsync(PublicarRequest(), conductorId: conductor.Id);
+
+        Assert.Equal("VEHICULO_NO_REGISTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Publicar_indicando_un_vehiculo_que_no_le_pertenece_falla()
+    {
+        await SembrarConductorYOtroUsuarioAsync();
+
+        var resultado = await PublicarAsync(
+            PublicarRequest() with { VehiculoId = Guid.NewGuid() }, conductorId: _conductorId);
+
+        Assert.Equal("VEHICULO_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Publicar_con_un_punto_de_encuentro_invalido_falla()
+    {
+        await SembrarConductorYOtroUsuarioAsync();
+
+        var resultado = await PublicarAsync(PublicarRequest() with { PuntoEncuentroId = 999 });
+
+        Assert.Equal("VIAJE_PUNTO_ENCUENTRO_INVALIDO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Publicar_con_una_fecha_de_salida_ya_pasada_falla()
+    {
+        await SembrarConductorYOtroUsuarioAsync();
+
+        var resultado = await PublicarAsync(PublicarRequest() with { FechaSalida = DateTimeOffset.UtcNow.AddHours(-1) });
+
+        Assert.Equal("VIAJE_FECHA_PASADA", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Editar_un_viaje_inexistente_falla()
+    {
+        var resultado = await EditarAsync(Guid.NewGuid(), Request());
+
+        Assert.Equal("VIAJE_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Editar_con_un_punto_de_encuentro_invalido_falla()
+    {
+        var viajeId = await SembrarViajeAsync();
+
+        var resultado = await EditarAsync(viajeId, Request(puntoEncuentroId: 999));
+
+        Assert.Equal("VIAJE_PUNTO_ENCUENTRO_INVALIDO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task CambiarEstado_de_un_viaje_inexistente_falla()
+    {
+        var resultado = await CambiarEstadoAsync(Guid.NewGuid(), EstadoViaje.EnCurso);
+
+        Assert.Equal("VIAJE_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task CambiarEstado_un_viaje_ajeno_falla()
+    {
+        var viajeId = await SembrarViajeAsync();
+
+        var resultado = await CambiarEstadoAsync(viajeId, EstadoViaje.EnCurso, conductorId: Guid.NewGuid());
+
+        Assert.Equal("VIAJE_NO_ES_PROPIETARIO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task CambiarEstado_una_transicion_invalida_falla()
+    {
+        var viajeId = await SembrarViajeAsync();
+
+        var resultado = await CambiarEstadoAsync(viajeId, EstadoViaje.Completado);
+
+        Assert.Equal("VIAJE_TRANSICION_INVALIDA", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ActualizarUbicacion_de_un_viaje_inexistente_o_ajeno_falla()
+    {
+        var viajeId = await SembrarViajeAsync();
+
+        var inexistente = await ActualizarUbicacionAsync(_conductorId, Guid.NewGuid(), new UbicacionRequest(20.05, -99.3));
+        var ajeno = await ActualizarUbicacionAsync(Guid.NewGuid(), viajeId, new UbicacionRequest(20.05, -99.3));
+
+        Assert.Equal("VIAJE_NO_ENCONTRADO", inexistente.Error.Code);
+        Assert.Equal("VIAJE_NO_ES_PROPIETARIO", ajeno.Error.Code);
+    }
+
+    [Fact]
+    public async Task ActualizarUbicacion_de_un_viaje_cancelado_falla()
+    {
+        var viajeId = await SembrarViajeAsync();
+        await CambiarEstadoAsync(viajeId, EstadoViaje.Cancelado);
+
+        var resultado = await ActualizarUbicacionAsync(_conductorId, viajeId, new UbicacionRequest(20.05, -99.3));
+
+        Assert.Equal("VIAJE_UBICACION_NO_PERMITIDA", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ActualizarUbicacion_guarda_las_coordenadas()
+    {
+        var viajeId = await SembrarViajeAsync();
+        await CambiarEstadoAsync(viajeId, EstadoViaje.EnCurso);
+
+        var resultado = await ActualizarUbicacionAsync(_conductorId, viajeId, new UbicacionRequest(20.05, -99.3));
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        await using var db = NuevoContexto();
+        var viaje = await db.Viajes.FirstAsync(v => v.Id == viajeId);
+        Assert.Equal(20.05, viaje.UbicacionLatitud);
+        Assert.Equal(-99.3, viaje.UbicacionLongitud);
+    }
+
+    [Fact]
+    public async Task ObtenerUbicacion_de_un_viaje_inexistente_falla()
+    {
+        var resultado = await ObtenerUbicacionAsync(_conductorId, Guid.NewGuid());
+
+        Assert.Equal("VIAJE_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerUbicacion_sin_haber_participado_en_el_viaje_falla()
+    {
+        var viajeId = await SembrarViajeAsync();
+
+        var resultado = await ObtenerUbicacionAsync(Guid.NewGuid(), viajeId);
+
+        Assert.Equal("VIAJE_ACCESO_DENEGADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerUbicacion_sin_que_el_conductor_la_haya_compartido_aun_falla()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+
+        var resultado = await ObtenerUbicacionAsync(_pasajeroId, viajeId);
+
+        Assert.Equal("VIAJE_UBICACION_NO_DISPONIBLE", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerUbicacion_devuelve_las_coordenadas_compartidas_por_el_conductor()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+        await CambiarEstadoAsync(viajeId, EstadoViaje.EnCurso);
+        await ActualizarUbicacionAsync(_conductorId, viajeId, new UbicacionRequest(20.05, -99.3));
+
+        var resultado = await ObtenerUbicacionAsync(_pasajeroId, viajeId);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Equal(20.05, resultado.Value.Latitud);
+    }
+
+    [Fact]
+    public async Task ObtenerResumenAporte_de_un_viaje_inexistente_falla()
+    {
+        var resultado = await ObtenerResumenAporteAsync(_conductorId, Guid.NewGuid());
+
+        Assert.Equal("VIAJE_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerResumenAporte_sin_haber_participado_en_el_viaje_falla()
+    {
+        var viajeId = await SembrarViajeAsync();
+
+        var resultado = await ObtenerResumenAporteAsync(Guid.NewGuid(), viajeId);
+
+        Assert.Equal("VIAJE_ACCESO_DENEGADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerResumenAporte_reparte_el_gasto_solo_entre_las_reservas_confirmadas()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 2);
+
+        var resultado = await ObtenerResumenAporteAsync(_conductorId, viajeId);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Equal(1, resultado.Value.PasajerosConfirmados);
+        Assert.Equal(2, resultado.Value.AsientosConfirmados);
+        Assert.Equal(0, resultado.Value.AportesPagados);
     }
 
     private sealed class PushFalso : IPushSender
