@@ -237,4 +237,59 @@ public sealed class ServicioMapasOsmTests
         Assert.Null(await invalido.CalcularRutaAsync(puntos));
         Assert.Null(await sinRuta.CalcularRutaAsync([Campus]));
     }
+
+    [Fact]
+    public async Task Si_OSRM_responde_Ok_pero_sin_una_geometria_valida_devuelve_null()
+    {
+        var (servicio, _) = Crear(_ => (HttpStatusCode.OK,
+            """{"code":"Ok","routes":[{"distance":100,"duration":60,"geometry":{"type":"LineString","coordinates":[[-99.348,20.0875]]}}]}"""));
+
+        Assert.Null(await servicio.CalcularRutaAsync([Campus, new PuntoGeo(20.05, -99.34)]));
+    }
+
+    [Fact]
+    public async Task Si_Photon_no_manda_el_campo_features_no_revienta_y_devuelve_vacio()
+    {
+        var (servicio, _) = Crear(Servicios(photon: _ => """{"type":"FeatureCollection"}"""));
+
+        Assert.Empty(await servicio.BuscarLugaresAsync("Tula", Campus));
+    }
+
+    [Fact]
+    public async Task Un_lugar_de_Photon_sin_codigo_de_pais_no_se_descarta()
+    {
+        var sinPais = "{\"geometry\":{\"type\":\"Point\",\"coordinates\":[-99.351667,20.010278]}," +
+                      "\"properties\":{\"name\":\"El Cerrito\",\"city\":\"Tula de Allende\",\"state\":\"Hidalgo\"}}";
+        var (servicio, _) = Crear(Servicios(photon: _ => Photon(sinPais)));
+
+        var lugar = Assert.Single(await servicio.BuscarLugaresAsync("El Cerrito", Campus));
+        Assert.Equal("El Cerrito", lugar.Nombre);
+    }
+
+    [Fact]
+    public async Task Un_lugar_de_Photon_sin_ningun_dato_de_nombre_se_descarta()
+    {
+        var sinNombre = """{"geometry":{"type":"Point","coordinates":[-99.351667,20.010278]},"properties":{"countrycode":"MX"}}""";
+        var (servicio, _) = Crear(Servicios(photon: _ => Photon(sinNombre)));
+
+        Assert.Empty(await servicio.BuscarLugaresAsync("Nada", Campus));
+    }
+
+    [Fact]
+    public async Task Respeta_el_tiempo_minimo_configurado_entre_consultas_a_Nominatim()
+    {
+        var manejador = new ManejadorFalso(Servicios(nominatim: _ =>
+            """[{"lat":"20.0539","lon":"-99.3412","display_name":"Tula, Hidalgo, México"}]"""));
+        var opciones = Options.Create(new MapasOptions { SegundosEntreConsultas = 1 });
+        var servicio = new ServicioMapasOsm(
+            new HttpClient(manejador), new MemoryCache(new MemoryCacheOptions()), opciones, NullLogger<ServicioMapasOsm>.Instance);
+
+        var cronometro = System.Diagnostics.Stopwatch.StartNew();
+        await servicio.BuscarLugaresAsync("Tula", Campus);
+        await servicio.BuscarLugaresAsync("Tula centro", Campus);
+        cronometro.Stop();
+
+        Assert.True(cronometro.ElapsedMilliseconds >= 900,
+            $"se esperaba al menos ~1 s entre consultas a Nominatim, tardó {cronometro.ElapsedMilliseconds} ms");
+    }
 }

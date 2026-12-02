@@ -389,6 +389,15 @@ public sealed class ValidadoresTests
     }
 
     [Fact]
+    public void ActualizarPerfil_rechaza_una_foto_que_no_es_una_url_valida()
+    {
+        var resultado = new ActualizarPerfilRequestValidator().Validate(
+            new ActualizarPerfilRequest("7731234567", 5, "no-es-una-url"));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(ActualizarPerfilRequest.FotoUrl));
+    }
+
+    [Fact]
     public void ActualizarPerfil_sin_foto_no_valida_la_url()
     {
         var resultado = new ActualizarPerfilRequestValidator().Validate(

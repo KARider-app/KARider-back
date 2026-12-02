@@ -243,6 +243,15 @@ public sealed partial class AuthServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SolicitarRestablecimiento_para_un_correo_inexistente_no_revela_nada()
+    {
+        var resultado = await _auth.SolicitarRestablecimientoAsync(new CorreoRequest("nadie@uttt.edu.mx"), default);
+
+        Assert.True(resultado.IsSuccess);
+        Assert.Null(_correo.UltimoCodigo);
+    }
+
+    [Fact]
     public async Task RestablecerPassword_con_un_correo_inexistente_falla()
     {
         var resultado = await _auth.RestablecerPasswordAsync(
