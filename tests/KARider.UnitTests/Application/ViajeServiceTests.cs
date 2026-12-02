@@ -348,7 +348,9 @@ public sealed class ViajeServiceTests
             Assert.Equal(0, (await BuscarAsync(new BuscarViajesQuery(Destino: "tula"))).Total);
             Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(PuntoEncuentroId: 1))).Total);
             Assert.Equal(0, (await BuscarAsync(new BuscarViajesQuery(PuntoEncuentroId: 2))).Total);
-            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Fecha: DateOnly.FromDateTime(fechaSalida.UtcDateTime)))).Total);
+            // La búsqueda por fecha usa el día de México: en UTC, el de una salida por la tarde puede ser el siguiente.
+            var dia = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(fechaSalida, new InstitucionOptions().ZonaHoraria);
+            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Fecha: DateOnly.FromDateTime(dia.DateTime)))).Total);
             Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Orden: OrdenViajes.MenorAporte))).Total);
             Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Orden: OrdenViajes.Calificacion))).Total);
         }
