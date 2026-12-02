@@ -14,10 +14,10 @@ namespace KARider.UnitTests.Infrastructure;
 /// <summary>HU-25: la tarea periódica que dispara el cierre automático de viajes.</summary>
 public sealed class CierreAutomaticoViajesWorkerTests
 {
-    private static CierreAutomaticoViajesWorker Crear(IServiceProvider servicios, bool habilitado = true) => new(
+    private static CierreAutomaticoViajesWorker Crear(IServiceProvider servicios, bool habilitado = true, TimeProvider? reloj = null) => new(
         servicios.GetRequiredService<IServiceScopeFactory>(),
         Options.Create(new CierreViajesOptions { Habilitado = habilitado }),
-        TimeProvider.System,
+        reloj ?? TimeProvider.System,
         NullLogger<CierreAutomaticoViajesWorker>.Instance);
 
     [Fact]
@@ -45,13 +45,29 @@ public sealed class CierreAutomaticoViajesWorkerTests
         Assert.Null(excepcion);
     }
 
+    /// <summary>Avisa cuando la tarea ya empezó a esperar: StartAsync la lanza en segundo plano y no lo garantiza.</summary>
+    private sealed class RelojQueAvisa : TimeProvider
+    {
+        private readonly TaskCompletionSource _esperando = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Esperando => _esperando.Task;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _esperando.TrySetResult();
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+    }
+
     [Fact]
     public async Task Al_detener_la_API_durante_la_espera_inicial_termina_sin_error()
     {
         await using var servicios = new ServiceCollection().BuildServiceProvider();
-        var worker = Crear(servicios);
+        var reloj = new RelojQueAvisa();
+        var worker = Crear(servicios, reloj: reloj);
 
         await worker.StartAsync(default);
+        await reloj.Esperando.WaitAsync(TimeSpan.FromSeconds(20));
         await worker.StopAsync(default);
 
         Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
