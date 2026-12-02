@@ -71,7 +71,7 @@ public sealed class ViajeService(
 
     public async Task<Result<ViajeDetalleDto>> ObtenerDetalleAsync(Guid viajeId, Guid usuarioId, CancellationToken ct)
     {
-        var viaje = await db.Viajes.AsNoTracking()
+        var viaje = await db.Viajes.AsNoTracking().AsSplitQuery()
             .Include(v => v.Conductor).ThenInclude(c => c!.Carrera)
             .Include(v => v.Vehiculo)
             .Include(v => v.PuntoEncuentro)
