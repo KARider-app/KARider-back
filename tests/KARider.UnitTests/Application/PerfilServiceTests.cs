@@ -223,6 +223,112 @@ public sealed class PerfilServiceTests
         Assert.Equal(Math.Round(ahorroEsperado, 2), estadisticas.AhorroCombustible);
         Assert.Equal(Math.Round(co2Esperado, 1), estadisticas.Co2EvitadoKg);
     }
+
+    [Fact]
+    public async Task Obtener_un_usuario_inexistente_o_inactivo_falla()
+    {
+        await SembrarEscenarioAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ObtenerAsync(Guid.NewGuid(), default);
+
+        Assert.Equal("USUARIO_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Actualizar_un_usuario_inexistente_falla()
+    {
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ActualizarAsync(
+            Guid.NewGuid(), new ActualizarPerfilRequest("7731234567", 5, null), default);
+
+        Assert.Equal("USUARIO_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Actualizar_guarda_telefono_cuatrimestre_y_foto()
+    {
+        await SembrarEscenarioAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ActualizarAsync(
+            _usuarioId, new ActualizarPerfilRequest("7739998888", 8, "https://ejemplo.com/foto.png"), default);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Equal("7739998888", resultado.Value.Telefono);
+        Assert.Equal(8, resultado.Value.Cuatrimestre);
+    }
+
+    [Fact]
+    public async Task ObtenerPublico_de_un_usuario_inexistente_falla()
+    {
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ObtenerPublicoAsync(Guid.NewGuid(), default);
+
+        Assert.Equal("USUARIO_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerPublico_devuelve_el_perfil_sin_datos_sensibles()
+    {
+        await SembrarEscenarioAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ObtenerPublicoAsync(_usuarioId, default);
+
+        Assert.True(resultado.IsSuccess);
+        Assert.Equal("Kazumi Barrera", resultado.Value.NombreCompleto);
+        Assert.Equal("ISC", resultado.Value.Carrera);
+    }
+
+    [Fact]
+    public async Task ObtenerCredenciales_de_otro_usuario_distinto_al_solicitante_falla()
+    {
+        await SembrarEscenarioAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ObtenerCredencialesAsync(Guid.NewGuid(), _usuarioId, default);
+
+        Assert.Equal("USUARIO_CREDENCIALES_AJENAS", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerCredenciales_de_un_usuario_inexistente_falla()
+    {
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ObtenerCredencialesAsync(Guid.NewGuid(), default);
+
+        Assert.Equal("USUARIO_NO_ENCONTRADO", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task ObtenerCredenciales_de_un_conductor_incluye_sus_vehiculos_activos()
+    {
+        await SembrarEscenarioAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ObtenerCredencialesAsync(_usuarioId, _usuarioId, default);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Single(resultado.Value.Vehiculos);
+        Assert.Equal("HNX-421-C", resultado.Value.Vehiculos[0].Placas);
+        Assert.Equal(PerfilService.EstatusPendiente, resultado.Value.Estatus);
+    }
+
+    [Fact]
+    public async Task ObtenerCredenciales_de_un_pasajero_no_incluye_vehiculos()
+    {
+        await SembrarEscenarioAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ObtenerCredencialesAsync(_otroPasajero.Id, _otroPasajero.Id, default);
+
+        Assert.True(resultado.IsSuccess);
+        Assert.Empty(resultado.Value.Vehiculos);
+    }
 }
 
 public sealed class CalculadoraImpactoTests

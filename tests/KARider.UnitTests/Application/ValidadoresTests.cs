@@ -1,6 +1,10 @@
 using KARider.Application.Common;
 using KARider.Application.Features.Auth;
+using KARider.Application.Features.Calificaciones;
+using KARider.Application.Features.Notificaciones;
+using KARider.Application.Features.Perfil;
 using KARider.Application.Features.Viajes;
+using KARider.Domain.Entities;
 using KARider.Domain.Enums;
 using Microsoft.Extensions.Options;
 
@@ -244,5 +248,235 @@ public sealed class ValidadoresTests
 
         Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(EditarViajeRequest.FechaSalida));
         Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(EditarViajeRequest.MensajeAviso));
+    }
+
+    [Fact]
+    public void Publicar_viaje_exige_mandar_latitud_y_longitud_juntas_o_ninguna()
+    {
+        var request = new PublicarViajeRequest(
+            null, 1, "Pachuca", 20.05, null, DateTimeOffset.UtcNow.AddHours(2), 3, 160m, null, []);
+
+        var resultado = new PublicarViajeRequestValidator(TimeProvider.System).Validate(request);
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == "DestinoLatitud");
+    }
+
+    [Fact]
+    public void CambiarEstadoViaje_no_permite_regresar_a_borrador_ni_un_estado_invalido()
+    {
+        var aBorrador = new CambiarEstadoViajeRequestValidator().Validate(new CambiarEstadoViajeRequest(EstadoViaje.Borrador, null));
+        var invalido = new CambiarEstadoViajeRequestValidator().Validate(new CambiarEstadoViajeRequest((EstadoViaje)99, null));
+        var valido = new CambiarEstadoViajeRequestValidator().Validate(new CambiarEstadoViajeRequest(EstadoViaje.EnCurso, "Mensaje"));
+
+        Assert.False(aBorrador.IsValid);
+        Assert.False(invalido.IsValid);
+        Assert.True(valido.IsValid);
+    }
+
+    [Fact]
+    public void Ubicacion_exige_coordenadas_validas()
+    {
+        var resultado = new UbicacionRequestValidator().Validate(new UbicacionRequest(999, -99.34));
+
+        Assert.False(resultado.IsValid);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(1, null)]
+    [InlineData(null, OrdenViajes.MenorAporte)]
+    public void BuscarViajes_con_filtros_validos_no_tiene_errores(int? puntoEncuentroId, OrdenViajes? orden)
+    {
+        var request = new BuscarViajesQuery(
+            "Pachuca", puntoEncuentroId, null, orden ?? OrdenViajes.Horario);
+
+        var resultado = new BuscarViajesQueryValidator().Validate(request);
+
+        Assert.True(resultado.IsValid, string.Join(" | ", resultado.Errors));
+    }
+
+    [Fact]
+    public void BuscarViajes_rechaza_un_punto_de_encuentro_invalido()
+    {
+        var resultado = new BuscarViajesQueryValidator().Validate(new BuscarViajesQuery(PuntoEncuentroId: 0));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(BuscarViajesQuery.PuntoEncuentroId));
+    }
+
+    [Fact]
+    public void MisViajes_rechaza_un_estado_invalido()
+    {
+        var resultado = new MisViajesQueryValidator().Validate(new MisViajesQuery((EstadoViaje)99));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(MisViajesQuery.Estado));
+    }
+
+    [Fact]
+    public void VerificarCorreo_exige_correo_institucional_y_codigo_de_6_digitos()
+    {
+        var resultado = new VerificarCorreoRequestValidator(Institucion).Validate(
+            new VerificarCorreoRequest("ana@gmail.com", "12a456"));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(VerificarCorreoRequest.CorreoInstitucional));
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(VerificarCorreoRequest.Codigo));
+    }
+
+    [Fact]
+    public void CorreoRequest_exige_un_correo_institucional_valido()
+    {
+        var resultado = new CorreoRequestValidator(Institucion).Validate(new CorreoRequest("ana@gmail.com"));
+
+        Assert.False(resultado.IsValid);
+    }
+
+    [Fact]
+    public void Login_rechaza_un_correo_fuera_del_dominio_y_un_rol_invalido()
+    {
+        var resultado = new LoginRequestValidator(Institucion).Validate(
+            new LoginRequest("ana@gmail.com", "Clave#2026", (Rol)99, false));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(LoginRequest.CorreoInstitucional));
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(LoginRequest.Rol));
+    }
+
+    [Fact]
+    public void RefreshRequest_exige_un_token_no_vacio()
+    {
+        var vacio = new RefreshRequestValidator().Validate(new RefreshRequest(""));
+        var demasiadoLargo = new RefreshRequestValidator().Validate(new RefreshRequest(new string('a', 201)));
+        var valido = new RefreshRequestValidator().Validate(new RefreshRequest("un-token-valido"));
+
+        Assert.False(vacio.IsValid);
+        Assert.False(demasiadoLargo.IsValid);
+        Assert.True(valido.IsValid);
+    }
+
+    [Fact]
+    public void RestablecerPassword_exige_codigo_password_segura_y_confirmacion_igual()
+    {
+        var resultado = new RestablecerPasswordRequestValidator(Institucion).Validate(
+            new RestablecerPasswordRequest("ana@uttt.edu.mx", "000000", "Karider#2026", "Otra#2026"));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(RestablecerPasswordRequest.ConfirmarPassword));
+    }
+
+    [Fact]
+    public void CambiarPassword_exige_que_la_nueva_sea_diferente_a_la_actual()
+    {
+        var resultado = new CambiarPasswordRequestValidator().Validate(
+            new CambiarPasswordRequest("Karider#2026", "Karider#2026", "Karider#2026"));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(CambiarPasswordRequest.NuevaPassword));
+    }
+
+    [Fact]
+    public void ActualizarPerfil_valido_no_tiene_errores()
+    {
+        var resultado = new ActualizarPerfilRequestValidator().Validate(
+            new ActualizarPerfilRequest("7731234567", 5, "https://ejemplo.com/foto.png"));
+
+        Assert.True(resultado.IsValid, string.Join(" | ", resultado.Errors));
+    }
+
+    [Fact]
+    public void ActualizarPerfil_rechaza_cuatrimestre_fuera_de_rango_y_foto_no_https()
+    {
+        var resultado = new ActualizarPerfilRequestValidator().Validate(
+            new ActualizarPerfilRequest("7731234567", 12, "http://ejemplo.com/foto.png"));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(ActualizarPerfilRequest.Cuatrimestre));
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(ActualizarPerfilRequest.FotoUrl));
+    }
+
+    [Fact]
+    public void ActualizarPerfil_sin_foto_no_valida_la_url()
+    {
+        var resultado = new ActualizarPerfilRequestValidator().Validate(
+            new ActualizarPerfilRequest("7731234567", null, null));
+
+        Assert.True(resultado.IsValid, string.Join(" | ", resultado.Errors));
+    }
+
+    [Fact]
+    public void HistorialQuery_rechaza_un_filtro_de_rol_invalido()
+    {
+        var resultado = new HistorialQueryValidator().Validate(new HistorialQuery((FiltroRolHistorial)99));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(HistorialQuery.Rol));
+    }
+
+    [Fact]
+    public void NotificacionesQuery_valida_la_paginacion()
+    {
+        var resultado = new NotificacionesQueryValidator().Validate(new NotificacionesQuery(false, 0, 20));
+
+        Assert.False(resultado.IsValid);
+    }
+
+    [Fact]
+    public void SuscripcionPush_exige_un_endpoint_https_y_claves_no_vacias()
+    {
+        var resultado = new SuscripcionPushRequestValidator().Validate(
+            new SuscripcionPushRequest("http://push.ejemplo/abc", "", ""));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(SuscripcionPushRequest.Endpoint));
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(SuscripcionPushRequest.P256dh));
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(SuscripcionPushRequest.Auth));
+    }
+
+    [Fact]
+    public void SuscripcionPush_valida_no_tiene_errores()
+    {
+        var resultado = new SuscripcionPushRequestValidator().Validate(
+            new SuscripcionPushRequest("https://push.ejemplo/abc", "clave-p256dh", "clave-auth"));
+
+        Assert.True(resultado.IsValid, string.Join(" | ", resultado.Errors));
+    }
+
+    [Fact]
+    public void CancelarSuscripcionPush_exige_un_endpoint()
+    {
+        var resultado = new CancelarSuscripcionPushRequestValidator().Validate(new CancelarSuscripcionPushRequest(""));
+
+        Assert.False(resultado.IsValid);
+    }
+
+    [Fact]
+    public void Calificar_valido_no_tiene_errores()
+    {
+        var resultado = new CalificarRequestValidator().Validate(
+            new CalificarRequest(Guid.NewGuid(), Guid.NewGuid(), 5, ["Puntual"], "Muy buen viaje"));
+
+        Assert.True(resultado.IsValid, string.Join(" | ", resultado.Errors));
+    }
+
+    [Fact]
+    public void Calificar_rechaza_estrellas_fuera_de_rango_y_comentario_demasiado_largo()
+    {
+        var resultado = new CalificarRequestValidator().Validate(
+            new CalificarRequest(Guid.NewGuid(), Guid.NewGuid(), 6, null, new string('a', 501)));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(CalificarRequest.Estrellas));
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(CalificarRequest.Comentario));
+    }
+
+    [Fact]
+    public void Calificar_rechaza_una_etiqueta_fuera_del_catalogo()
+    {
+        var resultado = new CalificarRequestValidator().Validate(
+            new CalificarRequest(Guid.NewGuid(), Guid.NewGuid(), 5, ["Etiqueta inventada"], null));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == "Etiquetas[0]");
+    }
+
+    [Fact]
+    public void Calificar_rechaza_mas_etiquetas_de_las_que_existen_en_el_catalogo()
+    {
+        var masDeLasDisponibles = Enumerable.Repeat("Puntual", EtiquetasCalificacion.Todas.Count + 1).ToList();
+
+        var resultado = new CalificarRequestValidator().Validate(
+            new CalificarRequest(Guid.NewGuid(), Guid.NewGuid(), 5, masDeLasDisponibles, null));
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(CalificarRequest.Etiquetas));
     }
 }
