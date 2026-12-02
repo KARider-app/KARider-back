@@ -80,18 +80,16 @@ public sealed class ReportesPostgres(AppDbContext db) : IReportesBaseDatos
 
         try
         {
-            await using (comando)
-            {
-                comando.Connection = conexion;
-                await using var lector = await comando.ExecuteReaderAsync(ct);
-                return await LeerTodasAsync(lector, leer, ct);
-            }
+            comando.Connection = conexion;
+            using var lector = await comando.ExecuteReaderAsync(ct);
+            return await LeerTodasAsync(lector, leer, ct);
         }
         finally
         {
+            comando.Dispose();
             if (abrir)
             {
-                await conexion.CloseAsync();
+                conexion.Close();
             }
         }
     }

@@ -127,7 +127,7 @@ public sealed class PerfilService(IApplicationDbContext db, IOptions<Estadistica
             usuario.CorreoInstitucional,
             usuario.Matricula,
             usuario.Telefono,
-            usuario.Carrera?.Nombre ?? string.Empty,
+            usuario.Carrera!.Nombre,
             usuario.Cuatrimestre,
             usuario.FotoUrl,
             usuario.Rol,
@@ -203,7 +203,7 @@ public sealed class PerfilService(IApplicationDbContext db, IOptions<Estadistica
         return new CredencialesDto(
             usuario.CorreoInstitucional,
             usuario.Matricula,
-            usuario.Carrera?.Nombre ?? string.Empty,
+            usuario.Carrera!.Nombre,
             usuario.CorreoVerificado ? EstatusVerificado : EstatusPendiente,
             usuario.CorreoVerificado,
             vehiculos);

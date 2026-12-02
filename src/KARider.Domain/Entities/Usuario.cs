@@ -101,7 +101,7 @@ public sealed class Usuario : Entity
         CorreoVerificadoEn = ahora;
     }
 
-    public bool EstaBloqueado(DateTimeOffset ahora) => BloqueadoHasta is not null && BloqueadoHasta > ahora;
+    public bool EstaBloqueado(DateTimeOffset ahora) => BloqueadoHasta.GetValueOrDefault() > ahora;
 
     /// <summary>Registra un intento fallido y bloquea la cuenta al alcanzar el máximo permitido.</summary>
     public void RegistrarIntentoFallido(DateTimeOffset ahora, int maximoIntentos, TimeSpan duracionBloqueo)

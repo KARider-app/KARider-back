@@ -20,7 +20,8 @@ builder.AddApiServices();                                  // controladores, aut
 //   appsettings / variables de entorno: Cors__AllowedOrigins__0, Cors__AllowedOrigins__1…
 //   En Development también se acepta cualquier puerto de localhost para pruebas.
 // ---------------------------------------------------------------------------
-var origenesPermitidos = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+var cors = new CorsSettings();
+builder.Configuration.GetSection(CorsSettings.SectionName).Bind(cors);
 var esDesarrollo = builder.Environment.IsDevelopment();
 
 builder.Services.AddCors(options => options.AddPolicy(CorsSettings.PolicyName, policy =>
@@ -28,12 +29,12 @@ builder.Services.AddCors(options => options.AddPolicy(CorsSettings.PolicyName, p
     if (esDesarrollo)
     {
         policy.SetIsOriginAllowed(origen =>
-            origenesPermitidos.Contains(origen, StringComparer.OrdinalIgnoreCase) ||
+            cors.AllowedOrigins.Contains(origen, StringComparer.OrdinalIgnoreCase) ||
             (Uri.TryCreate(origen, UriKind.Absolute, out var uri) && uri.IsLoopback));
     }
     else
     {
-        policy.WithOrigins(origenesPermitidos);
+        policy.WithOrigins(cors.AllowedOrigins);
     }
 
     policy

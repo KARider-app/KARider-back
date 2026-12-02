@@ -33,6 +33,9 @@ public abstract class ApiControllerBase : ControllerBase
     protected IActionResult FromResult(Result result) =>
         result.IsSuccess ? NoContent() : ProblemFrom(result.Error);
 
+    protected IActionResult AcceptedFromResult<T>(Result<T> result) =>
+        result.IsSuccess ? Accepted(result.Value) : ProblemFrom(result.Error);
+
     protected IActionResult CreatedFromResult<T>(Result<T> result, Func<T, string> location) =>
         result.IsSuccess ? Created(location(result.Value), result.Value) : ProblemFrom(result.Error);
 }

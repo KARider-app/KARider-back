@@ -290,4 +290,66 @@ public sealed class ViajeYReservaTests
         Assert.Null(viaje.UbicacionLatitud);
         Assert.Equal("VIAJE_UBICACION_NO_PERMITIDA", viaje.ActualizarUbicacion(20.08, -99.34, Ahora).Error.Code);
     }
+
+    /// <summary>Agrega una reserva en el estado pedido; las pendientes son de antes de HU-07, cuando el conductor las aceptaba.</summary>
+    private static Reserva AgregarReserva(Viaje viaje, EstadoReserva estado)
+    {
+        var reserva = Reserva.Crear(CrearViaje(Guid.NewGuid()), Guid.NewGuid(), 1, Ahora).Value;
+        typeof(Reserva).GetProperty(nameof(Reserva.Estado))!.SetValue(reserva, estado);
+        typeof(Reserva).GetProperty(nameof(Reserva.RespondidaEn))!.SetValue(reserva, null);
+        ((List<Reserva>)viaje.Reservas).Add(reserva);
+        return reserva;
+    }
+
+    [Fact]
+    public void Una_solicitud_pendiente_se_rechaza_cuando_el_viaje_sale()
+    {
+        var viaje = CrearViaje(Guid.NewGuid());
+        var reserva = AgregarReserva(viaje, EstadoReserva.Pendiente);
+
+        Assert.True(viaje.CambiarEstado(EstadoViaje.EnCurso, Ahora).IsSuccess);
+
+        Assert.Equal(EstadoReserva.Rechazada, reserva.Estado);
+        Assert.Equal(Ahora, reserva.RespondidaEn);
+    }
+
+    [Fact]
+    public void Al_completar_el_viaje_se_completan_las_confirmadas_y_se_rechazan_las_pendientes()
+    {
+        var viaje = CrearViaje(Guid.NewGuid());
+        Assert.True(viaje.CambiarEstado(EstadoViaje.EnCurso, Ahora).IsSuccess);
+        var pendiente = AgregarReserva(viaje, EstadoReserva.Pendiente);
+        var confirmadaSinFecha = AgregarReserva(viaje, EstadoReserva.Confirmada);
+        var yaCancelada = AgregarReserva(viaje, EstadoReserva.Cancelada);
+
+        Assert.True(viaje.CambiarEstado(EstadoViaje.Completado, Ahora.AddHours(1)).IsSuccess);
+
+        Assert.Equal(EstadoReserva.Rechazada, pendiente.Estado);
+        Assert.Equal(EstadoReserva.Completada, confirmadaSinFecha.Estado);
+        Assert.Equal(Ahora.AddHours(1), confirmadaSinFecha.RespondidaEn);
+        Assert.Equal(EstadoReserva.Cancelada, yaCancelada.Estado);
+    }
+
+    [Fact]
+    public void El_mensaje_de_cupo_dice_cuantos_asientos_quedan()
+    {
+        var viaje = CrearViaje(Guid.NewGuid(), asientos: 1);
+        Assert.Contains("Solo quedan 1", viaje.ApartarAsientos(2, Ahora).Error.Message, StringComparison.Ordinal);
+
+        Assert.True(viaje.ApartarAsientos(1, Ahora).IsSuccess);
+        Assert.Contains("ya no tiene asientos", viaje.ApartarAsientos(1, Ahora).Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Cambiar_las_placas_obliga_a_verificar_otra_vez_el_vehiculo()
+    {
+        var vehiculo = CrearVehiculo(Guid.NewGuid());
+        vehiculo.MarcarVerificado();
+
+        vehiculo.Actualizar("Versa", "Gris", 2022, "HNX-421-C", 4);
+        Assert.True(vehiculo.Verificado);
+
+        vehiculo.Actualizar("Versa", "Gris", 2022, "ABC-123-D", 4);
+        Assert.False(vehiculo.Verificado);
+    }
 }

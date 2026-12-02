@@ -292,4 +292,31 @@ public sealed class ServicioMapasOsmTests
         Assert.True(cronometro.ElapsedMilliseconds >= 900,
             $"se esperaba al menos ~1 s entre consultas a Nominatim, tardó {cronometro.ElapsedMilliseconds} ms");
     }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("""{"code":"Ok"}""")]
+    [InlineData("""{"code":"Ok","routes":[]}""")]
+    [InlineData("""{"code":"Ok","routes":[{"distance":1,"duration":1}]}""")]
+    [InlineData("""{"code":"Ok","routes":[{"distance":1,"duration":1,"geometry":{}}]}""")]
+    public async Task Una_respuesta_incompleta_del_servicio_de_rutas_se_trata_como_sin_ruta(string cuerpo)
+    {
+        var (servicio, _) = Crear(_ => (HttpStatusCode.OK, cuerpo));
+
+        Assert.Null(await servicio.CalcularRutaAsync([Campus, new PuntoGeo(20.05, -99.34)]));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"features":[{"properties":{"name":"Sin punto"}}]}""")]
+    [InlineData("""{"features":[{"geometry":{},"properties":{"name":"Sin coordenadas"}}]}""")]
+    [InlineData("""{"features":[{"geometry":{"coordinates":[-99.3]},"properties":{"name":"Una coordenada"}}]}""")]
+    [InlineData("""{"features":[{"geometry":{"coordinates":[-99.3,20.0]}}]}""")]
+    public async Task Los_lugares_incompletos_de_los_buscadores_se_descartan(string photon)
+    {
+        var (servicio, _) = Crear(Servicios(photon: _ => photon, nominatim: _ => "null"));
+
+        Assert.Empty(await servicio.BuscarLugaresAsync("Tula", Campus));
+    }
 }
