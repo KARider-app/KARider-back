@@ -146,6 +146,35 @@ public sealed class ViajeYReservaTests
         Assert.Equal("VIAJE_TRANSICION_INVALIDA", resultado.Error.Code);
     }
 
+    [Fact]
+    public void CalcularAporte_con_cero_asientos_lanza_excepcion() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => Viaje.CalcularAporte(100m, 0));
+
+    [Fact]
+    public void Un_borrador_puede_cancelarse_directamente()
+    {
+        var conductor = Guid.NewGuid();
+        var borrador = Viaje.Crear(conductor, CrearVehiculo(conductor), 1, "Tula", null, null,
+            Ahora.AddHours(1), 2, 100, null, [], publicar: false, Ahora).Value;
+
+        var resultado = borrador.CambiarEstado(EstadoViaje.Cancelado, Ahora);
+
+        Assert.True(resultado.IsSuccess);
+        Assert.Equal(EstadoViaje.Cancelado, borrador.Estado);
+    }
+
+    [Fact]
+    public void Publicar_un_borrador_con_fecha_ya_pasada_falla()
+    {
+        var conductor = Guid.NewGuid();
+        var borrador = Viaje.Crear(conductor, CrearVehiculo(conductor), 1, "Tula", null, null,
+            Ahora.AddHours(1), 2, 100, null, [], publicar: false, Ahora).Value;
+
+        var resultado = borrador.CambiarEstado(EstadoViaje.Programado, Ahora.AddHours(2));
+
+        Assert.Equal("VIAJE_FECHA_PASADA", resultado.Error.Code);
+    }
+
     private static Result ActualizarViaje(
         Viaje viaje,
         int puntoEncuentroId,
@@ -156,6 +185,27 @@ public sealed class ViajeYReservaTests
         viaje.Actualizar(
             puntoEncuentroId, viaje.Destino, null, null, fechaSalida,
             asientos, gastoTotal, viaje.Notas, [], capacidadVehiculo, Ahora);
+
+    [Fact]
+    public void Editar_un_viaje_en_curso_no_es_posible()
+    {
+        var viaje = CrearViaje(Guid.NewGuid(), asientos: 3);
+        viaje.CambiarEstado(EstadoViaje.EnCurso, Ahora.AddHours(1));
+
+        var resultado = ActualizarViaje(viaje, 1, Ahora.AddHours(3), asientos: 3, capacidadVehiculo: 4);
+
+        Assert.Equal("VIAJE_NO_EDITABLE", resultado.Error.Code);
+    }
+
+    [Fact]
+    public void Editar_asientos_por_encima_de_la_capacidad_del_vehiculo_falla()
+    {
+        var viaje = CrearViaje(Guid.NewGuid(), asientos: 3);
+
+        var resultado = ActualizarViaje(viaje, 1, Ahora.AddHours(3), asientos: 5, capacidadVehiculo: 4);
+
+        Assert.Equal("VEHICULO_CAPACIDAD_INSUFICIENTE", resultado.Error.Code);
+    }
 
     [Fact]
     public void Editar_asientos_ofrecidos_no_puede_ser_menor_a_los_reservados()
