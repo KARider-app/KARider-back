@@ -30,11 +30,8 @@ public sealed class AuthController(AuthService auth) : ApiControllerBase
     [HttpPost("reenviar-codigo")]
     [AllowAnonymous]
     [ProducesResponseType<MensajeResponse>(StatusCodes.Status202Accepted)]
-    public async Task<IActionResult> ReenviarCodigo(CorreoRequest request, CancellationToken ct)
-    {
-        var resultado = await auth.ReenviarCodigoVerificacionAsync(request, ct);
-        return resultado.IsSuccess ? Accepted(resultado.Value) : ProblemFrom(resultado.Error);
-    }
+    public async Task<IActionResult> ReenviarCodigo(CorreoRequest request, CancellationToken ct) =>
+        AcceptedFromResult(await auth.ReenviarCodigoVerificacionAsync(request, ct));
 
     [HttpPost("login")]
     [AllowAnonymous]
@@ -54,11 +51,8 @@ public sealed class AuthController(AuthService auth) : ApiControllerBase
     [HttpPost("olvide-contrasena")]
     [AllowAnonymous]
     [ProducesResponseType<MensajeResponse>(StatusCodes.Status202Accepted)]
-    public async Task<IActionResult> OlvideContrasena(CorreoRequest request, CancellationToken ct)
-    {
-        var resultado = await auth.SolicitarRestablecimientoAsync(request, ct);
-        return resultado.IsSuccess ? Accepted(resultado.Value) : ProblemFrom(resultado.Error);
-    }
+    public async Task<IActionResult> OlvideContrasena(CorreoRequest request, CancellationToken ct) =>
+        AcceptedFromResult(await auth.SolicitarRestablecimientoAsync(request, ct));
 
     [HttpPost("restablecer-contrasena")]
     [AllowAnonymous]

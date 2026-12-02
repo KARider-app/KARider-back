@@ -63,7 +63,12 @@ public static class ApiServiceExtensions
                 options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
                 options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
             })
-            .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = SolicitudMalFormada);
+            .ConfigureApiBehaviorOptions(options =>
+            {
+                options.InvalidModelStateResponseFactory = SolicitudMalFormada;
+                // Los errores sin cuerpo (415…) los completa EscribirErrorSinCuerpoAsync, con su código.
+                options.SuppressMapClientErrors = true;
+            });
 
         // El documento OpenAPI (Swagger) usa estas opciones: los enums se documentan como texto, igual que la API.
         services.ConfigureHttpJsonOptions(options =>
@@ -176,9 +181,7 @@ public static class ApiServiceExtensions
                     }));
             options.OnRejected = async (context, _) =>
             {
-                var segundos = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry)
-                    ? (int)Math.Ceiling(retry.TotalSeconds)
-                    : 60;
+                var segundos = SegundosDeEspera(context.Lease);
                 context.HttpContext.Response.Headers.RetryAfter = segundos.ToString(CultureInfo.InvariantCulture);
                 await ApiProblems.WriteAsync(
                     context.HttpContext,
@@ -188,6 +191,10 @@ public static class ApiServiceExtensions
             };
         });
     }
+
+    /// <summary>Segundos que faltan para volver a intentar; un minuto (la ventana completa) si el límite no lo indica.</summary>
+    internal static int SegundosDeEspera(RateLimitLease lease) =>
+        lease.TryGetMetadata(MetadataName.RetryAfter, out var espera) ? (int)Math.Ceiling(espera.TotalSeconds) : 60;
 
     private static void AddRendimiento(IServiceCollection services, IConfiguration configuration)
     {
@@ -223,16 +230,15 @@ public static class ApiServiceExtensions
 
     private static ObjectResult SolicitudMalFormada(ActionContext context)
     {
+        // La llave es el campo («$.recordarme», «pagina»), o bien «», «$» o «request» si falló el cuerpo completo.
         var errores = context.ModelState
-            .Where(e => e.Value?.Errors.Count > 0)
-            .ToDictionary(
-                e => string.IsNullOrEmpty(e.Key) ? "body" : ValidationFilter.ToCamelCasePath(e.Key.TrimStart('$', '.')),
-                e => new[]
-                {
-                    string.IsNullOrEmpty(e.Key) || e.Key is "$" or "request"
-                        ? "El cuerpo de la solicitud está vacío o no es un JSON válido."
-                        : $"El valor enviado para «{e.Key.TrimStart('$', '.')}» no tiene el tipo o formato esperado."
-                });
+            .Where(e => e.Value!.Errors.Count > 0)
+            .Select(e => e.Key.TrimStart('$', '.'))
+            .Select(campo => campo is "" or "request"
+                ? (Campo: "body", Mensaje: "El cuerpo de la solicitud está vacío o no es un JSON válido.")
+                : (Campo: ValidationFilter.ToCamelCasePath(campo), Mensaje: $"El valor enviado para «{campo}» no tiene el tipo o formato esperado."))
+            .DistinctBy(e => e.Campo)
+            .ToDictionary(e => e.Campo, e => new[] { e.Mensaje });
 
         var problem = ApiProblems.Create(
             context.HttpContext,

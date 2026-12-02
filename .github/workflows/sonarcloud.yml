@@ -81,25 +81,29 @@ jobs:
         if: env.SONAR_TOKEN != ''
         run: dotnet tool install --global dotnet-sonarscanner
 
+      - name: Probar los scripts de PowerShell (Pester)
+        if: env.SONAR_TOKEN != ''
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.99.99 -Force -SkipPublisherCheck
+          ./tests/scripts/ejecutar.ps1
+
       - name: Compilar, probar y analizar
         if: env.SONAR_TOKEN != ''
         run: |
           # qualitygate.wait: el job falla si el Quality Gate falla, para que el check bloquee el merge.
           # Las migraciones de EF Core son código generado por la herramienta (no se edita a mano);
           # se excluyen del análisis igual que en .editorconfig (generated_code = true).
-          # sonar.coverage.exclusions: arranque/bootstrap sin lógica propia que probar (sí se analizan
-          # por bugs/code smells, solo no cuentan para el % de cobertura):
-          # - DependencyInjection.cs (Infrastructure y Application): registran servicios en el
-          #   contenedor de DI; probarlo exigiría levantar un host real, no probar comportamiento.
-          # - DesignTimeDbContextFactory.cs: solo lo usa `dotnet ef` al generar migraciones.
+          # T-14: la cobertura se mide sobre todo el código, sin sonar.coverage.exclusions.
+          # tests/scripts son las pruebas (Pester) de scripts/, no código del producto.
           dotnet sonarscanner begin \
             /k:"$SONAR_PROJECT" \
             /o:"$SONAR_ORG" \
             /d:sonar.token="$SONAR_TOKEN" \
-            /d:sonar.coverage.exclusions="**/DependencyInjection.cs,**/DesignTimeDbContextFactory.cs" \
             /d:sonar.host.url="https://sonarcloud.io" \
-            /d:sonar.exclusions="**/Persistence/Migrations/**" \
+            /d:sonar.exclusions="**/Persistence/Migrations/**,tests/scripts/**" \
             /d:sonar.cs.opencover.reportsPaths="tests/**/TestResults/**/coverage.opencover.xml" \
+            /d:sonar.coverageReportPaths="tests/scripts/TestResults/cobertura-sonar.xml" \
             /d:sonar.qualitygate.wait=true \
             /d:sonar.qualitygate.timeout=300
           dotnet build KARider.sln -c Release

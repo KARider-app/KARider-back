@@ -488,4 +488,25 @@ public sealed class ValidadoresTests
 
         Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(CalificarRequest.Etiquetas));
     }
+
+    [Theory]
+    [InlineData(Rol.Pasajero, true)]
+    [InlineData(Rol.Conductor, true)]
+    [InlineData(Rol.Administrador, false)]
+    [InlineData((Rol)0, false)]
+    public void Nadie_se_puede_registrar_como_administrador(Rol rol, bool permitido)
+    {
+        var resultado = new RegistroRequestValidator(Institucion, TimeProvider.System).Validate(RegistroValido() with { Rol = rol });
+
+        Assert.Equal(permitido, resultado.Errors.All(e => e.PropertyName != nameof(RegistroRequest.Rol)));
+    }
+
+    [Theory]
+    [InlineData("https://push.ejemplo/abc", true)]
+    [InlineData("http://push.ejemplo/abc", false)]
+    [InlineData("/ruta/relativa?", false)]
+    [InlineData("no es una dirección", false)]
+    public void La_suscripcion_push_exige_una_direccion_https(string endpoint, bool valida) =>
+        Assert.Equal(valida, new KARider.Application.Features.Notificaciones.SuscripcionPushRequestValidator()
+            .Validate(new KARider.Application.Features.Notificaciones.SuscripcionPushRequest(endpoint, "clave", "auth")).IsValid);
 }

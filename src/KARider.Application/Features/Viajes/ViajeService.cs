@@ -104,7 +104,7 @@ public sealed class ViajeService(
         var conductorDto = new ConductorDetalleDto(
             conductor.Id,
             conductor.NombreCompleto,
-            conductor.Carrera?.Nombre ?? string.Empty,
+            conductor.Carrera!.Nombre,
             conductor.FotoUrl,
             conductor.CalificacionPromedio,
             conductor.TotalCalificaciones,
@@ -321,8 +321,8 @@ public sealed class ViajeService(
                 (EstadoViaje.EnCurso, EstadoReserva.Confirmada) => (TipoNotificacion.ViajeIniciado, "Tu viaje inició", $"El conductor va en camino hacia el punto de encuentro del viaje a {viaje.Destino}."),
                 (EstadoViaje.Completado, EstadoReserva.Completada) => (TipoNotificacion.ViajeCompletado, "Viaje concluido", $"Tu viaje a {viaje.Destino} concluyó. ¡Califica a tu conductor!"),
                 (EstadoViaje.Cancelado, _) => (TipoNotificacion.ViajeCancelado, "Viaje cancelado", $"El conductor canceló el viaje a {viaje.Destino}. Busca otro viaje disponible."),
-                (_, EstadoReserva.Rechazada) => (TipoNotificacion.ReservaRechazada, "Solicitud no atendida", $"El viaje a {viaje.Destino} salió sin confirmar tu solicitud."),
-                _ => (TipoNotificacion.ViajeActualizado, "Actualización de viaje", $"El viaje a {viaje.Destino} cambió a «{request.Estado}».")
+                // Solo quedan las solicitudes pendientes, que se rechazan cuando el viaje sale.
+                _ => (TipoNotificacion.ReservaRechazada, "Solicitud no atendida", $"El viaje a {viaje.Destino} salió sin confirmar tu solicitud.")
             };
 
             notificador.Agregar(reserva.PasajeroId, tipo, titulo, mensaje + extra, viaje.Id, reserva.Id);
@@ -460,7 +460,7 @@ public sealed class ViajeService(
             new PasajeroResumenDto(
                 pasajero.Id,
                 pasajero.NombreCompleto,
-                pasajero.Carrera?.Nombre ?? string.Empty,
+                pasajero.Carrera!.Nombre,
                 pasajero.FotoUrl,
                 pasajero.CalificacionPromedio,
                 compartirTelefono ? pasajero.Telefono : null),

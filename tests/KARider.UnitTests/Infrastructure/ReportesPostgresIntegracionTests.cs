@@ -1,3 +1,5 @@
+using KARider.Domain.Entities;
+using KARider.Domain.Enums;
 using KARider.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -18,6 +20,15 @@ public sealed class PostgresFactAttribute : FactAttribute
         {
             Skip = $"Sin PostgreSQL de pruebas ({Variable}).";
         }
+    }
+}
+
+/// <summary>Igual que <see cref="PostgresFactAttribute"/>, para pruebas con varios casos.</summary>
+public sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
+    {
+        Skip = new PostgresFactAttribute().Skip;
     }
 }
 
@@ -162,5 +173,33 @@ public sealed class ReportesPostgresIntegracionTests : IAsyncLifetime
 
         Assert.Equal(100m, monto);
         Assert.Equal(1, viajesPasajero);
+    }
+
+    [PostgresFact]
+    public async Task Si_la_conexion_ya_estaba_abierta_la_deja_abierta()
+    {
+        await Db.Database.OpenConnectionAsync();
+
+        Assert.NotEmpty(await new ReportesPostgres(Db).ConductoresDestacadosAsync(50));
+
+        Assert.Equal(System.Data.ConnectionState.Open, Db.Database.GetDbConnection().State);
+    }
+
+    [PostgresFact]
+    public async Task Las_relaciones_de_las_tablas_se_pueden_recorrer_desde_el_codigo()
+    {
+        var calificacion = Calificacion.Crear(_viajeCompletadoId, _pasajeroId, _conductorId, Rol.Conductor, 5, null, []).Value;
+        Db.Calificaciones.Add(calificacion);
+        await Db.SaveChangesAsync();
+        Db.ChangeTracker.Clear();
+
+        var leida = await Db.Calificaciones
+            .Include(c => c.Viaje).Include(c => c.Evaluador).Include(c => c.Evaluado).ThenInclude(u => u!.Vehiculos)
+            .SingleAsync(c => c.Id == calificacion.Id);
+
+        Assert.Equal(_destino, leida.Viaje!.Destino);
+        Assert.Equal("Pasajero de prueba", leida.Evaluador!.NombreCompleto);
+        Assert.Equal(_conductorId, Assert.Single(leida.Evaluado!.Vehiculos).Conductor!.Id);
+        Assert.Equal(0, await Db.ParadasViaje.CountAsync(p => p.ViajeId == _viajeCompletadoId));
     }
 }

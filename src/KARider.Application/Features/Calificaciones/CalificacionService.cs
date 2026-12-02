@@ -135,7 +135,7 @@ public sealed class CalificacionService(IApplicationDbContext db, Notificador no
             calificacion.ViajeId,
             evaluador.Id,
             evaluador.NombreCompleto,
-            evaluador.Carrera?.Nombre ?? string.Empty,
+            evaluador.Carrera!.Nombre,
             calificacion.RolEvaluado,
             calificacion.Estrellas,
             calificacion.Etiquetas,
