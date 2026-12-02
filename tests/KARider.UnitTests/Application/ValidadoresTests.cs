@@ -25,6 +25,15 @@ public sealed class ValidadoresTests
     }
 
     [Fact]
+    public void Registro_rechaza_un_rol_que_no_es_pasajero_ni_conductor()
+    {
+        var resultado = new RegistroRequestValidator(Institucion, TimeProvider.System).Validate(
+            RegistroValido() with { Rol = Rol.Administrador });
+
+        Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(RegistroRequest.Rol));
+    }
+
+    [Fact]
     public void Registro_rechaza_correos_fuera_del_dominio_institucional()
     {
         var resultado = new RegistroRequestValidator(Institucion, TimeProvider.System).Validate(RegistroValido("ana@gmail.com"));
@@ -209,6 +218,17 @@ public sealed class ValidadoresTests
         Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(PublicarViajeRequest.Asientos));
         Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(PublicarViajeRequest.GastoTotal));
         Assert.Contains(resultado.Errors, e => e.PropertyName == nameof(PublicarViajeRequest.Paradas));
+    }
+
+    [Fact]
+    public void Publicar_viaje_sin_mandar_paradas_no_falla_por_eso()
+    {
+        var request = new PublicarViajeRequest(
+            null, 1, "Pachuca", null, null, DateTimeOffset.UtcNow.AddHours(2), 3, 160m, null, null);
+
+        var resultado = new PublicarViajeRequestValidator(TimeProvider.System).Validate(request);
+
+        Assert.DoesNotContain(resultado.Errors, e => e.PropertyName == nameof(PublicarViajeRequest.Paradas));
     }
 
     [Fact]

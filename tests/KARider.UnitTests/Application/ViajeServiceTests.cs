@@ -291,6 +291,31 @@ public sealed class ViajeServiceTests
                                                 && n.Mensaje.Contains("canceló el viaje"));
     }
 
+    /// <summary>
+    /// HU-07 confirma toda reserva al crearse, así que hoy nunca queda Pendiente cuando el viaje avanza
+    /// de estado; esta prueba fuerza ese estado por reflexión para verificar que, si una futura revisión
+    /// manual del conductor la reintrodujera, el viaje expira esa reserva y avisa correctamente.
+    /// </summary>
+    [Fact]
+    public async Task Iniciar_un_viaje_con_una_reserva_pendiente_la_expira_y_avisa_que_no_se_confirmo()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+        await using (var db = NuevoContexto())
+        {
+            var reserva = await db.Reservas.SingleAsync(r => r.ViajeId == viajeId);
+            typeof(Reserva).GetProperty(nameof(Reserva.Estado))!.SetValue(reserva, EstadoReserva.Pendiente);
+            await db.SaveChangesAsync();
+        }
+
+        var resultado = await CambiarEstadoAsync(viajeId, EstadoViaje.EnCurso);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        await using var verificar = NuevoContexto();
+        Assert.Equal(EstadoReserva.Rechazada, (await verificar.Reservas.SingleAsync(r => r.ViajeId == viajeId)).Estado);
+        Assert.Contains(verificar.Notificaciones, n => n.UsuarioId == _pasajeroId && n.Tipo == TipoNotificacion.ReservaRechazada
+                                                        && n.Mensaje.Contains("salió sin confirmar tu solicitud"));
+    }
+
     [Fact]
     public async Task Publicar_un_viaje_nuevo_notifica_a_los_demas_usuarios_activos()
     {
@@ -459,6 +484,10 @@ public sealed class ViajeServiceTests
         Assert.Null(solicitudCancelada.Pasajero.Telefono);
         var solicitudConfirmada = resultado.Value.Solicitudes!.Single(s => s.Pasajero.Id == _pasajeroId);
         Assert.NotNull(solicitudConfirmada.Pasajero.Telefono);
+
+        // Desde el otro lado: quien tiene la reserva cancelada tampoco ve el teléfono del conductor.
+        var comoPasajeroCancelado = await ObtenerDetalleAsync(viajeId, otroPasajeroId);
+        Assert.Null(comoPasajeroCancelado.Value.Conductor.Telefono);
     }
 
     [Fact]

@@ -109,6 +109,18 @@ public sealed class ViajeYReservaTests
     }
 
     [Fact]
+    public void Reservar_un_viaje_ya_sin_ningun_cupo_lo_dice_distinto_a_cuando_quedan_algunos()
+    {
+        var viaje = CrearViaje(Guid.NewGuid(), asientos: 1);
+        Reserva.Crear(viaje, Guid.NewGuid(), 1, Ahora);
+
+        var resultado = Reserva.Crear(viaje, Guid.NewGuid(), 1, Ahora);
+
+        Assert.Equal("VIAJE_SIN_CUPO", resultado.Error.Code);
+        Assert.Contains("ya no tiene asientos disponibles", resultado.Error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void No_se_puede_reservar_un_viaje_propio()
     {
         var conductor = Guid.NewGuid();

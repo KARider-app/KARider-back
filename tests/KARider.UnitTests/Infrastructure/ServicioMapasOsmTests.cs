@@ -276,6 +276,31 @@ public sealed class ServicioMapasOsmTests
     }
 
     [Fact]
+    public async Task Si_OSRM_responde_Ok_sin_ninguna_ruta_calculada_devuelve_null()
+    {
+        var (servicio, _) = Crear(_ => (HttpStatusCode.OK, """{"code":"Ok","routes":[]}"""));
+
+        Assert.Null(await servicio.CalcularRutaAsync([Campus, new PuntoGeo(20.05, -99.34)]));
+    }
+
+    [Fact]
+    public async Task Si_Photon_responde_un_cuerpo_nulo_no_revienta_y_devuelve_vacio()
+    {
+        var (servicio, _) = Crear(Servicios(photon: _ => "null"));
+
+        Assert.Empty(await servicio.BuscarLugaresAsync("Tula", Campus));
+    }
+
+    [Fact]
+    public async Task Un_lugar_de_Photon_sin_geometria_se_descarta()
+    {
+        var sinGeometria = """{"properties":{"name":"El Cerrito","countrycode":"MX"}}""";
+        var (servicio, _) = Crear(Servicios(photon: _ => Photon(sinGeometria)));
+
+        Assert.Empty(await servicio.BuscarLugaresAsync("El Cerrito", Campus));
+    }
+
+    [Fact]
     public async Task Respeta_el_tiempo_minimo_configurado_entre_consultas_a_Nominatim()
     {
         var manejador = new ManejadorFalso(Servicios(nominatim: _ =>
