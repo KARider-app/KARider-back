@@ -261,6 +261,19 @@ public sealed class PerfilServiceTests
     }
 
     [Fact]
+    public async Task Actualizar_sin_mandar_foto_la_deja_sin_asignar()
+    {
+        await SembrarEscenarioAsync();
+        await using var db = NuevoContexto();
+
+        var resultado = await Servicio(db).ActualizarAsync(
+            _usuarioId, new ActualizarPerfilRequest("7739998888", 8, null), default);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Null(resultado.Value.FotoUrl);
+    }
+
+    [Fact]
     public async Task ObtenerPublico_de_un_usuario_inexistente_falla()
     {
         await using var db = NuevoContexto();
