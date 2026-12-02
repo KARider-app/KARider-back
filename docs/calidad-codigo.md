@@ -6,9 +6,12 @@ para repositorios públicos. Cubre C# en este repositorio y TypeScript/Vue en `K
 ## Qué se analiza
 
 - Bugs, vulnerabilidades, *code smells* y *security hotspots* con el perfil **Sonar way**.
-- Cobertura de pruebas (xUnit + coverlet en formato OpenCover).
+- Cobertura de pruebas sobre **todo** el código, sin `sonar.coverage.exclusions` (T-14, meta: 100 %):
+  - C#: xUnit + coverlet en formato OpenCover. Las pruebas de la API completa y de los procedimientos
+    almacenados usan un PostgreSQL desechable (`KARIDER_PRUEBAS_PG`); sin esa variable se omiten. Nunca usan Neon.
+  - `scripts/*.ps1`: Pester, con `pwsh ./tests/scripts/ejecutar.ps1`.
 - Duplicación de código y deuda técnica.
-- Se excluyen únicamente las migraciones de EF Core (`**/Persistence/Migrations/**`): son código generado
+- Del código del producto se excluyen únicamente las migraciones de EF Core (`**/Persistence/Migrations/**`): son código generado
   por la herramienta y ya están marcadas como `generated_code = true` en `.editorconfig`.
 
 ## Instalación y configuración (una sola vez por repositorio)

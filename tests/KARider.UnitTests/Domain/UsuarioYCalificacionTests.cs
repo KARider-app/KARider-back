@@ -1,3 +1,4 @@
+using KARider.Domain.Common;
 using KARider.Domain.Entities;
 using KARider.Domain.Enums;
 
@@ -78,5 +79,64 @@ public sealed class UsuarioYCalificacionTests
         Assert.True(resultado.IsSuccess);
         Assert.Equal(["Puntual", "Manejo seguro"], resultado.Value.Etiquetas);
         Assert.Equal("Excelente", resultado.Value.Comentario);
+    }
+
+    [Fact]
+    public void Un_resultado_fallido_no_tiene_valor()
+    {
+        Result<int> fallo = Error.NotFound("X", "No está");
+
+        Assert.Throws<InvalidOperationException>(() => fallo.Value);
+    }
+
+    [Fact]
+    public void El_bloqueo_por_intentos_fallidos_termina_solo()
+    {
+        var ahora = DateTimeOffset.UtcNow;
+        var usuario = Usuario.Crear("Ana", "22300001", "7731234567", "a@uttt.edu.mx", "hash", Rol.Pasajero, 1, 1);
+        Assert.False(usuario.EstaBloqueado(ahora));
+
+        usuario.RegistrarIntentoFallido(ahora, 1, TimeSpan.FromMinutes(15));
+
+        Assert.True(usuario.EstaBloqueado(ahora.AddMinutes(14)));
+        Assert.False(usuario.EstaBloqueado(ahora.AddMinutes(16)));
+        Assert.Empty(usuario.Vehiculos);
+    }
+
+    [Fact]
+    public void Un_refresh_token_deja_de_servir_al_vencer_o_al_revocarlo_y_conserva_la_primera_revocacion()
+    {
+        var ahora = DateTimeOffset.UtcNow;
+        var token = RefreshToken.Crear(Guid.NewGuid(), "hash", ahora.AddDays(7), null, recordarme: false);
+        Assert.True(token.EstaActivo(ahora));
+        Assert.False(token.EstaActivo(ahora.AddDays(8)));
+
+        token.Revocar(ahora);
+        token.Revocar(ahora.AddHours(1));
+
+        Assert.False(token.EstaActivo(ahora));
+        Assert.Equal(ahora, token.RevocadoEn);
+    }
+
+    [Fact]
+    public void Un_codigo_de_verificacion_se_usa_una_sola_vez()
+    {
+        var codigo = CodigoVerificacion.Crear(Guid.NewGuid(), PropositoCodigo.VerificarCorreo, "hash", DateTimeOffset.UtcNow.AddMinutes(15));
+        Assert.False(codigo.EstaUsado);
+
+        codigo.MarcarUsado(DateTimeOffset.UtcNow);
+
+        Assert.True(codigo.EstaUsado);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("   ", null)]
+    [InlineData("  Muy puntual ", "Muy puntual")]
+    public void El_comentario_de_una_calificacion_es_opcional(string? comentario, string? esperado)
+    {
+        var calificacion = Calificacion.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Rol.Conductor, 5, comentario, []);
+
+        Assert.Equal(esperado, calificacion.Value.Comentario);
     }
 }

@@ -104,12 +104,13 @@ public sealed class ViajeServiceTests
         return await viajes.EditarAsync(conductorId ?? _conductorId, viajeId, request, default);
     }
 
-    private async Task<Result<ViajeDetalleDto>> CambiarEstadoAsync(Guid viajeId, EstadoViaje estado, Guid? conductorId = null)
+    private async Task<Result<ViajeDetalleDto>> CambiarEstadoAsync(
+        Guid viajeId, EstadoViaje estado, Guid? conductorId = null, string? mensaje = null)
     {
         await using var db = NuevoContexto();
         var notificador = new Notificador(db, new PushFalso(), NullLogger<Notificador>.Instance);
         var viajes = new ViajeService(db, notificador, Options.Create(new InstitucionOptions()), TimeProvider.System);
-        return await viajes.CambiarEstadoAsync(conductorId ?? _conductorId, viajeId, new CambiarEstadoViajeRequest(estado, null), default);
+        return await viajes.CambiarEstadoAsync(conductorId ?? _conductorId, viajeId, new CambiarEstadoViajeRequest(estado, mensaje), default);
     }
 
     private async Task<PagedResult<ViajeResumenDto>> BuscarAsync(BuscarViajesQuery query)
@@ -170,6 +171,29 @@ public sealed class ViajeServiceTests
         string? mensajeAviso = null) =>
         new(puntoEncuentroId, destino, null, null, DateTimeOffset.UtcNow.AddHours(3), asientos, gastoTotal, notas,
             paradas ?? [], mensajeAviso);
+
+    [Fact]
+    public async Task Editar_sin_mandar_paradas_las_deja_vacias_en_vez_de_fallar()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3);
+
+        var resultado = await EditarAsync(viajeId, Request() with { Paradas = null });
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Empty(resultado.Value.Paradas);
+    }
+
+    [Fact]
+    public async Task Editar_con_un_mensaje_de_aviso_lo_manda_tal_cual_en_la_notificacion()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 2);
+
+        await EditarAsync(viajeId, Request() with { MensajeAviso = "  Cambió el punto de encuentro.  " });
+
+        await using var db = NuevoContexto();
+        Assert.Contains(db.Notificaciones, n => n.UsuarioId == _pasajeroId
+            && n.Mensaje == "Cambió el punto de encuentro.");
+    }
 
     [Fact]
     public async Task Editar_actualiza_todos_los_campos_y_notifica_al_pasajero_con_reserva()
@@ -243,6 +267,18 @@ public sealed class ViajeServiceTests
     }
 
     [Fact]
+    public async Task Cancelar_con_un_mensaje_del_conductor_lo_agrega_a_la_notificacion()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+
+        await CambiarEstadoAsync(viajeId, EstadoViaje.Cancelado, mensaje: "Se ponchó una llanta.");
+
+        await using var db = NuevoContexto();
+        Assert.Contains(db.Notificaciones, n => n.UsuarioId == _pasajeroId
+            && n.Mensaje.Contains("Mensaje del conductor: Se ponchó una llanta."));
+    }
+
+    [Fact]
     public async Task Cancelar_viaje_notifica_al_pasajero_que_tenia_una_reserva_activa()
     {
         var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
@@ -312,7 +348,9 @@ public sealed class ViajeServiceTests
             Assert.Equal(0, (await BuscarAsync(new BuscarViajesQuery(Destino: "tula"))).Total);
             Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(PuntoEncuentroId: 1))).Total);
             Assert.Equal(0, (await BuscarAsync(new BuscarViajesQuery(PuntoEncuentroId: 2))).Total);
-            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Fecha: DateOnly.FromDateTime(fechaSalida.UtcDateTime)))).Total);
+            // La búsqueda por fecha usa el día de México: en UTC, el de una salida por la tarde puede ser el siguiente.
+            var dia = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(fechaSalida, new InstitucionOptions().ZonaHoraria);
+            Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Fecha: DateOnly.FromDateTime(dia.DateTime)))).Total);
             Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Orden: OrdenViajes.MenorAporte))).Total);
             Assert.Equal(1, (await BuscarAsync(new BuscarViajesQuery(Orden: OrdenViajes.Calificacion))).Total);
         }
@@ -399,6 +437,33 @@ public sealed class ViajeServiceTests
     }
 
     [Fact]
+    public async Task ObtenerDetalle_no_comparte_el_telefono_del_pasajero_con_la_reserva_cancelada()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+        Guid otroPasajeroId;
+        await using (var db = NuevoContexto())
+        {
+            var otro = Usuario.Crear("Otro pasajero", "22300099", "7731234599", "otro99@uttt.edu.mx", "hash", Rol.Pasajero, 1, 1);
+            db.Usuarios.Add(otro);
+            otroPasajeroId = otro.Id;
+            var viaje = await db.Viajes.Include(v => v.Reservas).FirstAsync(v => v.Id == viajeId);
+            var reservaCancelada = Reserva.Crear(viaje, otro.Id, 1, DateTimeOffset.UtcNow).Value;
+            db.Reservas.Add(reservaCancelada);
+            await db.SaveChangesAsync();
+            Assert.True(reservaCancelada.Cancelar(viaje, DateTimeOffset.UtcNow).IsSuccess);
+            await db.SaveChangesAsync();
+        }
+
+        var resultado = await ObtenerDetalleAsync(viajeId, _conductorId);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        var solicitudCancelada = resultado.Value.Solicitudes!.Single(s => s.Pasajero.Id == otroPasajeroId);
+        Assert.Null(solicitudCancelada.Pasajero.Telefono);
+        var solicitudConfirmada = resultado.Value.Solicitudes!.Single(s => s.Pasajero.Id == _pasajeroId);
+        Assert.NotNull(solicitudConfirmada.Pasajero.Telefono);
+    }
+
+    [Fact]
     public async Task ObtenerDetalle_incluye_las_paradas_intermedias()
     {
         var viajeId = await SembrarViajeAsync(paradas: ["Plaza Juárez"]);
@@ -474,6 +539,17 @@ public sealed class ViajeServiceTests
         var resultado = await PublicarAsync(PublicarRequest() with { FechaSalida = DateTimeOffset.UtcNow.AddHours(-1) });
 
         Assert.Equal("VIAJE_FECHA_PASADA", resultado.Error.Code);
+    }
+
+    [Fact]
+    public async Task Publicar_sin_mandar_paradas_las_deja_vacias_en_vez_de_fallar()
+    {
+        await SembrarConductorYOtroUsuarioAsync();
+
+        var resultado = await PublicarAsync(PublicarRequest() with { Paradas = null });
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Empty(resultado.Value.Paradas);
     }
 
     [Fact]
@@ -630,6 +706,39 @@ public sealed class ViajeServiceTests
         Assert.Equal(1, resultado.Value.PasajerosConfirmados);
         Assert.Equal(2, resultado.Value.AsientosConfirmados);
         Assert.Equal(0, resultado.Value.AportesPagados);
+    }
+
+    [Fact]
+    public async Task ObtenerResumenAporte_sin_reservas_confirmadas_usa_el_aporte_publicado()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3);
+
+        var resultado = await ObtenerResumenAporteAsync(_conductorId, viajeId);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Equal(0, resultado.Value.AsientosConfirmados);
+        await using var db = NuevoContexto();
+        var viaje = await db.Viajes.FirstAsync(v => v.Id == viajeId);
+        Assert.Equal(viaje.AportePorAsiento, resultado.Value.AportePorAsiento);
+    }
+
+    [Fact]
+    public async Task ObtenerResumenAporte_no_cuenta_las_reservas_canceladas()
+    {
+        var viajeId = await SembrarViajeAsync(asientos: 3, asientosReservados: 1);
+        await using (var db = NuevoContexto())
+        {
+            var viaje = await db.Viajes.Include(v => v.Reservas).FirstAsync(v => v.Id == viajeId);
+            var activa = viaje.Reservas.Single();
+            Assert.True(activa.Cancelar(viaje, DateTimeOffset.UtcNow).IsSuccess);
+            await db.SaveChangesAsync();
+        }
+
+        var resultado = await ObtenerResumenAporteAsync(_conductorId, viajeId);
+
+        Assert.True(resultado.IsSuccess, resultado.IsFailure ? resultado.Error.Code : "");
+        Assert.Equal(0, resultado.Value.PasajerosConfirmados);
+        Assert.Equal(0, resultado.Value.AsientosConfirmados);
     }
 
     private sealed class PushFalso : IPushSender

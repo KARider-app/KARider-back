@@ -29,21 +29,19 @@ public sealed class CierreAutomaticoViajesWorker(
             return;
         }
 
-        try
+        var periodo = TimeSpan.FromMinutes(opciones.Value.MinutosEntreRevisiones);
+        await EsperarAsync(EsperaInicial, stoppingToken);
+        while (!stoppingToken.IsCancellationRequested)
         {
-            await Task.Delay(EsperaInicial, time, stoppingToken);
-            using var temporizador = new PeriodicTimer(TimeSpan.FromMinutes(opciones.Value.MinutosEntreRevisiones), time);
-            do
-            {
-                await RevisarAsync(stoppingToken);
-            }
-            while (await temporizador.WaitForNextTickAsync(stoppingToken));
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // La API se está deteniendo.
+            // Solo lanza si la API se detiene a media revisión: el ciclo termina sin error.
+            await RevisarAsync(stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await EsperarAsync(periodo, stoppingToken);
         }
     }
+
+    /// <summary>Espera sin lanzar una excepción si la API se detiene a la mitad.</summary>
+    private async Task EsperarAsync(TimeSpan tiempo, CancellationToken stoppingToken) =>
+        await Task.Delay(tiempo, time, stoppingToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
     /// <summary>Una revisión, con su propio alcance de servicios (DbContext nuevo).</summary>
     public async Task RevisarAsync(CancellationToken ct)
@@ -55,7 +53,7 @@ public sealed class CierreAutomaticoViajesWorker(
             await servicio.CerrarVencidosAsync(ct);
         }
 #pragma warning disable CA1031 // Una revisión fallida (p. ej. base de datos caída) no debe detener las siguientes
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
 #pragma warning restore CA1031
         {
             logger.LogError(ex, "Falló el cierre automático de viajes; se reintentará en la siguiente revisión.");

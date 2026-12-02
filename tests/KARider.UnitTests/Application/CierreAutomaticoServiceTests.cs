@@ -208,4 +208,23 @@ public sealed class CierreAutomaticoServiceTests
             IReadOnlyCollection<SuscripcionPush> suscripciones, PushMessage message, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyCollection<string>>([]);
     }
+
+    [Fact]
+    public async Task Una_solicitud_que_nadie_atendio_se_rechaza_al_completar_el_viaje()
+    {
+        await SembrarViajeAsync(EstadoViaje.EnCurso);
+        await using (var db = NuevoContexto())
+        {
+            var reserva = await db.Reservas.SingleAsync();
+            db.Entry(reserva).Property(r => r.Estado).CurrentValue = EstadoReserva.Pendiente;
+            await db.SaveChangesAsync();
+        }
+
+        await using var contexto = NuevoContexto();
+        await Servicio(contexto, Salida.AddHours(7)).CerrarVencidosAsync(default);
+
+        Assert.Equal(EstadoReserva.Rechazada, (await contexto.Reservas.SingleAsync()).Estado);
+        Assert.Contains(contexto.Notificaciones, n => n.Tipo == TipoNotificacion.ReservaRechazada && n.UsuarioId == _pasajeroId);
+        Assert.DoesNotContain(contexto.Notificaciones, n => n.Mensaje.Contains("Califica a tus pasajeros", StringComparison.Ordinal));
+    }
 }

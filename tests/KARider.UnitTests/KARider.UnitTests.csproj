@@ -11,12 +11,14 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.19" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="9.0.19" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\KARider.Domain\KARider.Domain.csproj" />
     <ProjectReference Include="..\..\src\KARider.Application\KARider.Application.csproj" />
     <ProjectReference Include="..\..\src\KARider.Infrastructure\KARider.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\KARider.API\KARider.API.csproj" />
   </ItemGroup>
 
   <ItemGroup>

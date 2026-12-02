@@ -10,12 +10,18 @@ public static class DotEnv
     {
         var entorno = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
                       ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+        Cargar(entorno, Directory.GetCurrentDirectory(), AppContext.BaseDirectory);
+    }
+
+    /// <summary>Carga el primer .env que encuentre desde <paramref name="carpetas"/> hacia arriba.</summary>
+    internal static void Cargar(string? entorno, params string[] carpetas)
+    {
         if (!string.Equals(entorno, "Development", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        var archivo = Buscar(Directory.GetCurrentDirectory()) ?? Buscar(AppContext.BaseDirectory);
+        var archivo = carpetas.Select(Buscar).FirstOrDefault(a => a is not null);
         if (archivo is null)
         {
             return;

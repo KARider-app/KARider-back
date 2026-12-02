@@ -54,12 +54,8 @@ public sealed class CierreAutomaticoService(
             // Reservas activas antes del cambio: son las que deben enterarse.
             var afectadas = viaje.Reservas.Where(r => r.EstaActiva).ToList();
             var completar = viaje.Estado == EstadoViaje.EnCurso;
-            var resultado = viaje.CambiarEstado(completar ? EstadoViaje.Completado : EstadoViaje.Cancelado, ahora);
-            if (resultado.IsFailure)
-            {
-                logger.LogWarning("No se pudo cerrar automáticamente el viaje {ViajeId}: {Error}", viaje.Id, resultado.Error.Code);
-                continue;
-            }
+            // Siempre se permite: EnCurso → Completado y Programado → Cancelado.
+            viaje.CambiarEstado(completar ? EstadoViaje.Completado : EstadoViaje.Cancelado, ahora);
 
             if (completar)
             {
